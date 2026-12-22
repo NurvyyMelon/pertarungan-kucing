@@ -4,6 +4,7 @@ import { CAT_UNIT_MAP, getUnitStatsAtLevel } from '../data/units';
 import {
   drawBiomeBackground,
   drawCatBase,
+  drawCatSoul,
   drawEnemyBase,
   drawPixelSprite,
   type AnimPose,
@@ -37,6 +38,25 @@ export interface HudSnapshot {
   bossAlertText: string | null;
   catCount: number;
   maxCats: number;
+}
+
+interface SoulEffect {
+  x: number;
+  y: number;
+  isEnemy: boolean;
+  life: number;
+  maxLife: number;
+  phase: number;
+}
+
+interface SlashEffect {
+  x: number;
+  y: number;
+  dir: -1 | 1;
+  color: string;
+  size: number;
+  life: number;
+  maxLife: number;
 }
 
 interface SpawnRuntime {
@@ -96,6 +116,8 @@ export class BattleEngine {
   private particles: Particle[] = [];
   private beams: BeamEffect[] = [];
   private shockwaves: ShockwaveEffect[] = [];
+  private souls: SoulEffect[] = [];
+  private slashes: SlashEffect[] = [];
   private unitCooldowns: Record<string, { remaining: number; total: number }> = {};
   private spawnRuntimes: SpawnRuntime[] = [];
   private enemiesDefeated = 0;
@@ -635,6 +657,20 @@ export class BattleEngine {
         const dir = e.side === 'cat' ? -1 : 1;
         e.x += dir * e.speed * speedFactor * dt;
         e.x = Math.max(this.enemyBaseX + 18, Math.min(this.catBaseX - 18, e.x));
+        // Subtle pixel footstep dust puffs while marching
+        if (Math.random() < dt * 2.2 && !e.traits.includes('terbang')) {
+          this.particles.push({
+            x: e.x - dir * 8,
+            y: groundY + e.yOffset - 2,
+            vx: -dir * (10 + Math.random() * 14),
+            vy: -12 - Math.random() * 10,
+            size: 3,
+            color: 'rgba(220, 205, 185, 0.75)',
+            life: 0.28,
+            maxLife: 0.28,
+            gravity: 25,
+          });
+        }
       }
     }
 
@@ -752,6 +788,29 @@ export class BattleEngine {
     }
 
     if (hitAny) {
+      const slashDir = attacker.side === 'cat' ? -1 : 1;
+      const slashColor =
+        attacker.defId === 'dukun'
+          ? '#c084fc'
+          : attacker.defId === 'meongzilla'
+            ? '#4df2ff'
+            : attacker.defId === 'oyen'
+              ? '#ff9429'
+              : attacker.isBoss
+                ? '#ff4081'
+                : didCrit
+                  ? '#ffd94a'
+                  : '#fff6cc';
+      this.slashes.push({
+        x: attacker.x + slashDir * Math.min(attacker.range * 0.65, 58),
+        y: groundY + attacker.yOffset - attacker.height * 0.55,
+        dir: slashDir,
+        color: slashColor,
+        size: attacker.areaAttack || attacker.isBoss ? 30 : 18,
+        life: 0.18,
+        maxLife: 0.18,
+      });
+
       if (didCrit) {
         audio.playCrit();
         this.triggerShake(0.18, 5);
@@ -794,6 +853,15 @@ export class BattleEngine {
       target.state = 'dead';
       audio.playDeath();
       this.spawnBurst(target.x, groundY - target.height * 0.5, '#ffffff', 12);
+      // Iconic Battle Cats floating pixel soul rising into the sky!
+      this.souls.push({
+        x: target.x,
+        y: groundY + target.yOffset - target.height * 0.5,
+        isEnemy: target.side === 'enemy',
+        life: 1.35,
+        maxLife: 1.35,
+        phase: Math.random() * Math.PI * 2,
+      });
       if (target.side === 'enemy') {
         this.enemiesDefeated += 1;
         const bountyGain = Math.round(target.bounty * this.treasureIncomeMult);
@@ -890,6 +958,18 @@ export class BattleEngine {
       s.radius = s.maxRadius * progress;
     }
     this.shockwaves = this.shockwaves.filter((s) => s.life > 0);
+
+    for (const soul of this.souls) {
+      soul.life -= dt;
+      soul.y -= 42 * dt;
+      soul.x += Math.sin(this.elapsed * 5 + soul.phase) * 14 * dt;
+    }
+    this.souls = this.souls.filter((s) => s.life > 0);
+
+    for (const sl of this.slashes) {
+      sl.life -= dt;
+    }
+    this.slashes = this.slashes.filter((sl) => sl.life > 0);
   }
 
   private finishBattle(victory: boolean) {
@@ -998,14 +1078,15 @@ export class BattleEngine {
     ctx.save();
     ctx.translate(-Math.round(this.cameraX), 0);
 
-    // Enemy Base & Cat Base
+    // Enemy Base & Cat Base (with animated flags, flickering torches & glowing runes!)
     drawEnemyBase(
       ctx,
       this.enemyBaseX,
       groundY,
       this.stage.biome,
       this.enemyBaseHp / this.enemyBaseMaxHp,
-      this.enemyBaseFlash
+      this.enemyBaseFlash,
+      this.elapsed
     );
     drawCatBase(
       ctx,
@@ -1013,12 +1094,13 @@ export class BattleEngine {
       groundY,
       this.catBaseHp / this.catBaseMaxHp,
       this.cannonCharge,
-      this.catBaseFlash
+      this.catBaseFlash,
+      this.elapsed
     );
 
     // Floating Base HP Bars
-    this.drawBaseHpBar(ctx, this.enemyBaseX, groundY - 142, this.enemyBaseHp, this.enemyBaseMaxHp, '#ff4757');
-    this.drawBaseHpBar(ctx, this.catBaseX, groundY - 142, this.catBaseHp, this.catBaseMaxHp, '#39c964');
+    this.drawBaseHpBar(ctx, this.enemyBaseX, groundY - 154, this.enemyBaseHp, this.enemyBaseMaxHp, '#ff4757');
+    this.drawBaseHpBar(ctx, this.catBaseX, groundY - 154, this.catBaseHp, this.catBaseMaxHp, '#39c964');
 
     // Sort entities by yOffset for clean depth layering
     const sorted = [...this.entities].sort((a, b) => a.yOffset - b.yOffset);
@@ -1027,20 +1109,39 @@ export class BattleEngine {
       let pose: AnimPose = 'walk0';
       let jumpY = 0;
       let tilt = 0;
+      let scaleX = 1;
+      let scaleY = 1;
 
       if (e.state === 'kb') {
         pose = 'kb';
         const kbT = 1 - Math.max(0, e.stateTimer) / 0.36;
-        jumpY = -Math.sin(kbT * Math.PI) * 32;
-        tilt = e.side === 'cat' ? 0.25 : -0.25;
-      } else if (e.state === 'windup' || e.state === 'recover') {
+        jumpY = -Math.sin(kbT * Math.PI) * 34;
+        tilt = (e.side === 'cat' ? 1 : -1) * (0.35 + kbT * 0.45);
+        scaleX = 0.92;
+        scaleY = 1.08;
+      } else if (e.state === 'windup') {
+        pose = 'walk0';
+        const wProg = 1 - Math.max(0, e.stateTimer) / Math.max(0.05, e.attackWindup);
+        // Coil back anticipation
+        tilt = (e.side === 'cat' ? 1 : -1) * 0.14 * wProg;
+        scaleX = 1 - 0.12 * wProg;
+        scaleY = 1 + 0.12 * wProg;
+      } else if (e.state === 'recover') {
         pose = 'attack';
+        // Snappy forward strike squash & stretch
+        tilt = (e.side === 'cat' ? -1 : 1) * 0.16;
+        scaleX = 1.18;
+        scaleY = 0.88;
       } else if (e.freezeTimer <= 0) {
-        pose = Math.floor(e.animTime * 6) % 2 === 0 ? 'walk0' : 'walk1';
+        const stride = Math.sin(e.animTime * 11);
+        pose = stride > 0 ? 'walk1' : 'walk0';
+        jumpY = -Math.abs(stride) * 4;
+        tilt = stride * 0.05;
+        scaleX = 1 + stride * 0.04;
+        scaleY = 1 - stride * 0.04;
       }
 
-      // Flying enemies hover slightly above ground
-      const hoverY = e.traits.includes('terbang') ? -14 + Math.sin(e.animTime * 5) * 4 : 0;
+      const hoverY = e.traits.includes('terbang') ? -14 + Math.sin(e.animTime * 5) * 5 : 0;
 
       drawPixelSprite(
         ctx,
@@ -1055,6 +1156,9 @@ export class BattleEngine {
           slowed: e.slowTimer > 0,
           frozen: e.freezeTimer > 0,
           tilt,
+          scaleX,
+          scaleY,
+          animTime: e.animTime,
         }
       );
 
@@ -1097,6 +1201,26 @@ export class BattleEngine {
       ctx.arc(s.x, groundY - 40, s.radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
+    }
+
+    // Pixel Slash Arcs on attack hit!
+    for (const sl of this.slashes) {
+      const a = Math.max(0, sl.life / sl.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = sl.color;
+      ctx.lineWidth = Math.max(3, 6 * a);
+      ctx.beginPath();
+      const startAng = sl.dir < 0 ? Math.PI * 0.65 : -Math.PI * 0.35;
+      const endAng = sl.dir < 0 ? Math.PI * 1.35 : Math.PI * 0.35;
+      ctx.arc(sl.x, sl.y, sl.size * (1.25 - a * 0.3), startAng, endAng);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Floating Cat/Enemy Souls
+    for (const soul of this.souls) {
+      drawCatSoul(ctx, soul.x, soul.y, soul.life / soul.maxLife, soul.isEnemy);
     }
 
     // Particles & Floating text
