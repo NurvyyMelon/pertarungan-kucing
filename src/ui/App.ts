@@ -288,19 +288,25 @@ export class PertarunganKucingApp {
         <div class="title-content">
           <div class="title-pill">
             ${pxIcon('sword', 14)}
-            <span>MEDIEVAL PIXEL BATTLE CATS • v1.3</span>
+            <span>COZY PIXEL BATTLE CATS • v2.0</span>
           </div>
 
           <div class="title-hero-showcase">
-            <div class="hero-knight-frame" id="btn-hero-poke" title="Klik Ksatria Oyen!">
+            <div class="hero-knight-frame" id="btn-hero-poke" title="Klik Kucing Penyihir!">
               <span class="hero-sparkle s1"></span>
               <span class="hero-sparkle s2"></span>
-              <img class="hero-knight-img pixel-art" src="./sprites/cat_oyen_knight.png" alt="Ksatria Oyen" />
+              <img class="hero-knight-img pixel-art" src="./sprites/cat_dukun_mage.png" alt="Kucing Penyihir" />
             </div>
 
             <div class="title-logo-wrap">
               <h1 class="title-logo">PERTARUNGAN<br/>KUCING</h1>
-              <p class="title-sub">Pimpin Ksatria Oyen & Pasukan Meong Rebut 10 Benteng!</p>
+              <p class="title-sub">Pimpin Kucing Penyihir, Ksatria Oyen & Pasukan Meong!</p>
+            </div>
+
+            <div class="hero-knight-frame" id="btn-hero-poke-2" title="Klik Ksatria Oyen!">
+              <span class="hero-sparkle s1"></span>
+              <span class="hero-sparkle s2"></span>
+              <img class="hero-knight-img pixel-art" src="./sprites/cat_oyen_knight.png" alt="Ksatria Oyen" />
             </div>
           </div>
 
@@ -330,12 +336,14 @@ export class PertarunganKucingApp {
       </div>
     `;
 
-    this.root.querySelector('#btn-hero-poke')?.addEventListener('click', () => {
+    const pokeHero = () => {
       audio.unlock();
       audio.playSpawn();
       this.quoteIdx = (this.quoteIdx + 1) % OYEN_QUOTES.length;
-      this.showToast(`Ksatria Oyen: "${OYEN_QUOTES[this.quoteIdx]}"`);
-    });
+      this.showToast(`"${OYEN_QUOTES[this.quoteIdx]}"`);
+    };
+    this.root.querySelector('#btn-hero-poke')?.addEventListener('click', pokeHero);
+    this.root.querySelector('#btn-hero-poke-2')?.addEventListener('click', pokeHero);
 
     this.root.querySelector('#btn-start')?.addEventListener('click', () => {
       audio.unlock();
@@ -362,7 +370,7 @@ export class PertarunganKucingApp {
       this.renderTitleScreen();
     });
 
-    this.startLiveBackdrop('title-bg-canvas', 'sawah', true);
+    this.startLiveBackdrop('title-bg-canvas', 'gang', true);
   }
 
   // ==================== HUB SCREEN (LIVE ANIMATED BIOME BACKDROP!) ====================
@@ -475,12 +483,12 @@ export class PertarunganKucingApp {
 
   private renderCompanionBarHtml(): string {
     return `
-      <div class="px-panel companion-bar" id="companion-bar" title="Klik Ksatria Oyen untuk tips!">
+      <div class="px-panel companion-bar" id="companion-bar" title="Klik Kucing Penyihir untuk tips!">
         <div class="companion-avatar" id="companion-avatar">
-          <img class="pixel-art" src="./sprites/cat_oyen_knight.png" alt="Ksatria Oyen" />
+          <img class="pixel-art" src="./sprites/cat_dukun_mage.png" alt="Kucing Penyihir" />
         </div>
         <div class="companion-bubble">
-          <div class="companion-name">KSATRIA OYEN • KOMANDAN PASUKAN</div>
+          <div class="companion-name">KUCING PENYIHIR & KSATRIA OYEN • PEMANDU</div>
           <div class="companion-text" id="companion-quote">"${OYEN_QUOTES[this.quoteIdx]}"</div>
         </div>
       </div>

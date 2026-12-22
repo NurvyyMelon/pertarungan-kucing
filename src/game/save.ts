@@ -9,14 +9,15 @@ export function createDefaultSave(): SaveData {
     xp: 500,
     ikanAsin: 300, // cukup buat 2x gacha awal biar seru!
     tiketGacha: 1,
-    unlockedUnits: ['kampung', 'gendut', 'oyen'],
+    unlockedUnits: ['kampung', 'gendut', 'oyen', 'dukun'],
     unitLevels: {
       kampung: 1,
       gendut: 1,
       oyen: 1,
+      dukun: 1,
     },
     useEvolvedForm: {},
-    deck: ['kampung', 'gendut', 'oyen'],
+    deck: ['kampung', 'gendut', 'oyen', 'dukun'],
     baseUpgrades: {
       walletLevel: 1,
       incomeLevel: 1,
@@ -60,6 +61,14 @@ export function loadSave(): SaveData {
         ...(parsed.stats ?? {}),
       },
     };
+    // Auto-grant Cozy Mage Cat ('dukun') to existing saves too so player enjoys their uploaded character immediately!
+    if (!merged.unlockedUnits.includes('dukun')) {
+      merged.unlockedUnits.push('dukun');
+      merged.unitLevels.dukun = merged.unitLevels.dukun ?? 1;
+      if (merged.deck.length < 10 && !merged.deck.includes('dukun')) {
+        merged.deck.push('dukun');
+      }
+    }
     // Ensure valid deck entries
     merged.deck = merged.deck.filter((id) => merged.unlockedUnits.includes(id) && !!CAT_UNIT_MAP[id]);
     if (merged.deck.length === 0) {

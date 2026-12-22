@@ -3,27 +3,27 @@
 @import '@fontsource/silkscreen/700.css';
 
 :root {
-  /* Medieval Iron, Warm Oak & Tabby Gold Palette (matching Armored Oyen Knight!) */
-  --ink: #0d0a10;
-  --steel-hi: #8a92a6;
-  --steel-mid: #555c6e;
-  --steel-dark: #2c303b;
-  --oak-deep: #1a1312;
-  --oak-panel: #2b201e;
-  --oak-card: #382a26;
-  --oak-inset: #191211;
-  --parchment: #f5e6c8;
-  --gold: #ffd94a;
-  --gold-deep: #c47d10;
-  --orange: #ff8e24;
-  --orange-deep: #b84b10;
-  --cyan: #4df2ff;
-  --green: #3cd46a;
-  --red: #e83845;
-  --purple: #a864ff;
-  --text: #fcf5e8;
-  --text-soft: #d9cbb8;
-  --text-dim: #9c8c7c;
+  /* Cozy Storybook Fantasy Pixel Palette (pulled directly from Cozy Mage Cat!) */
+  --ink: #2a134a;
+  --steel-hi: #b58cff;
+  --steel-mid: #7a4ec2;
+  --steel-dark: #4c2b82;
+  --oak-deep: #241342;
+  --oak-panel: #3b2266;
+  --oak-card: #4d2e82;
+  --oak-inset: #271547;
+  --parchment: #fff6e0;
+  --gold: #ffd954;
+  --gold-deep: #d68b18;
+  --orange: #ff9c42;
+  --orange-deep: #cc5c1b;
+  --cyan: #66f0ff;
+  --green: #5ce085;
+  --red: #ff5e78;
+  --purple: #b57bff;
+  --text: #fffaf0;
+  --text-soft: #e6d8ff;
+  --text-dim: #b49fd6;
   --font-display: 'Press Start 2P', monospace;
   --font-ui: 'Silkscreen', monospace;
 }
@@ -92,11 +92,12 @@ body,
   letter-spacing: 0.4px;
   text-transform: uppercase;
   color: var(--ink);
-  background: linear-gradient(180deg, #ffeb85 0%, var(--gold) 52%, #e09f1f 100%);
+  background: linear-gradient(180deg, #fff099 0%, var(--gold) 52%, #e8a525 100%);
   border: 3px solid var(--ink);
+  border-radius: 6px;
   box-shadow:
-    inset 0 3px 0 rgba(255, 255, 255, 0.58),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
+    inset 0 3px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -3px 0 rgba(130, 68, 10, 0.28),
     0 4px 0 var(--ink);
   cursor: pointer;
   transition: transform 0.08s ease, filter 0.12s ease;
@@ -162,7 +163,7 @@ body,
   text-shadow: 1px 1px 0 var(--ink);
 }
 .px-btn.dark {
-  background: linear-gradient(180deg, #636b7d 0%, #3d4250 100%);
+  background: linear-gradient(180deg, #7449ba 0%, #4b2b85 100%);
   color: var(--text);
   text-shadow: 1px 1px 0 var(--ink);
 }
@@ -177,15 +178,16 @@ body,
   padding: 14px 22px;
 }
 
-/* ==================== IRON-RIVETED MEDIEVAL PANELS ==================== */
+/* ==================== COZY STORYBOOK PIXEL PANELS ==================== */
 .px-panel {
-  background: rgba(39, 29, 27, 0.91);
+  background: rgba(63, 38, 108, 0.9);
   border: 3px solid var(--ink);
+  border-radius: 8px;
   box-shadow:
-    inset 0 0 0 2px var(--steel-mid),
-    inset 0 4px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -4px 0 rgba(0, 0, 0, 0.38),
-    0 5px 0 rgba(8, 5, 10, 0.62);
+    inset 0 0 0 2px rgba(190, 152, 255, 0.42),
+    inset 0 4px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -4px 0 rgba(28, 12, 54, 0.45),
+    0 5px 0 rgba(28, 12, 54, 0.55);
   position: relative;
 }
 
@@ -285,6 +287,18 @@ body,
   flex-wrap: wrap;
 }
 
+.title-logo-wrap {
+  position: relative;
+  padding: 14px 22px;
+  background: linear-gradient(180deg, rgba(84, 48, 142, 0.94) 0%, rgba(46, 24, 86, 0.96) 100%);
+  border: 4px solid var(--ink);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 0 3px var(--gold),
+    inset 0 0 0 6px var(--ink),
+    0 8px 0 rgba(30, 12, 56, 0.78);
+}
+
 .hero-knight-frame {
   position: relative;
   width: 118px;
@@ -292,9 +306,10 @@ body,
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: radial-gradient(circle at 50% 60%, rgba(255, 166, 54, 0.38) 0%, rgba(20, 14, 16, 0.72) 72%);
+  background: radial-gradient(circle at 50% 55%, rgba(255, 240, 184, 0.85) 0%, rgba(92, 54, 156, 0.88) 76%);
   border: 4px solid var(--ink);
-  box-shadow: inset 0 0 0 3px var(--steel-hi), 0 7px 0 rgba(0, 0, 0, 0.7);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 3px var(--gold), 0 7px 0 rgba(30, 12, 56, 0.7);
   padding: 8px;
   cursor: pointer;
 }
@@ -303,7 +318,7 @@ body,
   height: 108px;
   width: auto;
   object-fit: contain;
-  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 4px 0 rgba(42, 19, 74, 0.45));
   animation: heroBreathe 1.7s ease-in-out infinite;
   transform-origin: bottom center;
 }
@@ -327,17 +342,6 @@ body,
 @keyframes twinkleSpark {
   0%, 100% { transform: scale(0.5) rotate(0deg); opacity: 0.4; }
   50% { transform: scale(1.15) rotate(45deg); opacity: 1; }
-}
-
-.title-logo-wrap {
-  position: relative;
-  padding: 14px 22px;
-  background: linear-gradient(180deg, rgba(46, 34, 30, 0.94) 0%, rgba(26, 19, 18, 0.96) 100%);
-  border: 4px solid var(--ink);
-  box-shadow:
-    inset 0 0 0 3px var(--steel-hi),
-    inset 0 0 0 6px var(--ink),
-    0 8px 0 rgba(0, 0, 0, 0.78);
 }
 
 .title-pill {
@@ -417,9 +421,9 @@ body,
   justify-content: space-between;
   gap: 8px;
   padding: 7px 12px;
-  background: linear-gradient(180deg, rgba(64, 70, 84, 0.96) 0%, rgba(36, 39, 48, 0.96) 100%);
+  background: linear-gradient(180deg, rgba(98, 60, 162, 0.96) 0%, rgba(62, 34, 112, 0.96) 100%);
   border-bottom: 4px solid var(--ink);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), 0 4px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), 0 4px 0 rgba(28, 12, 54, 0.45);
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -436,9 +440,10 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: linear-gradient(180deg, #241b19, #171110);
+  background: linear-gradient(180deg, #3c2169, #29154d);
   border: 2px solid var(--ink);
-  box-shadow: inset 0 0 0 1px #54443d;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(206, 172, 255, 0.35);
   padding: 4px 10px 4px 7px;
   font-size: 12px;
   font-weight: 700;
@@ -467,7 +472,7 @@ body,
   grid-template-columns: repeat(4, 1fr);
   gap: 7px;
   padding: 7px 12px;
-  background: rgba(24, 18, 17, 0.9);
+  background: rgba(45, 24, 82, 0.88);
   border-bottom: 3px solid var(--ink);
   flex-shrink: 0;
 }
@@ -482,10 +487,11 @@ body,
   font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
-  background: linear-gradient(180deg, #525969 0%, #343945 100%);
+  background: linear-gradient(180deg, #6e45b3 0%, #4b2b82 100%);
   color: var(--text-soft);
   border: 3px solid var(--ink);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.2), 0 3px 0 var(--ink);
+  border-radius: 6px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), 0 3px 0 var(--ink);
   cursor: pointer;
   transition: transform 0.07s ease, filter 0.1s ease;
 }
@@ -524,18 +530,19 @@ body,
   align-items: center;
   gap: 12px;
   padding: 7px 12px;
-  background: linear-gradient(90deg, rgba(48, 36, 32, 0.94) 0%, rgba(36, 40, 50, 0.92) 100%);
+  background: linear-gradient(90deg, rgba(84, 48, 142, 0.94) 0%, rgba(58, 32, 102, 0.92) 100%);
   cursor: pointer;
   flex-shrink: 0;
   animation: cardRise 0.25s ease-out;
 }
 
 .companion-avatar {
-  width: 48px;
-  height: 48px;
-  background: radial-gradient(circle, rgba(255, 166, 54, 0.4), #1a1312);
+  width: 50px;
+  height: 50px;
+  background: radial-gradient(circle, #fff0c4, #7a4ec2);
   border: 3px solid var(--ink);
-  box-shadow: inset 0 0 0 2px var(--steel-hi);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px rgba(255, 236, 178, 0.5);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -636,9 +643,10 @@ body,
   text-align: left;
   font-family: var(--font-ui);
   color: var(--text);
-  background: linear-gradient(180deg, #42332e 0%, #2c211e 100%);
+  background: linear-gradient(180deg, #5b3896 0%, #3e236b 100%);
   border: 3px solid var(--ink);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 3px 0 var(--ink);
+  border-radius: 7px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), 0 3px 0 var(--ink);
   cursor: pointer;
   transition: transform 0.1s ease, filter 0.1s ease;
   animation: cardRise 0.28s ease-out both;
@@ -651,8 +659,8 @@ body,
 
 .stage-card.selected {
   border-color: var(--gold);
-  background: linear-gradient(180deg, #594134 0%, #3b2a22 100%);
-  box-shadow: inset 0 0 0 2px rgba(255, 217, 74, 0.35), 0 4px 0 var(--ink);
+  background: linear-gradient(180deg, #7447ba 0%, #522e8c 100%);
+  box-shadow: inset 0 0 0 2px rgba(255, 217, 84, 0.4), 0 4px 0 var(--ink);
 }
 
 .stage-card.frontier:not(.selected) {
@@ -899,9 +907,10 @@ body,
 }
 
 .unit-card {
-  background: linear-gradient(180deg, rgba(61, 47, 42, 0.95) 0%, rgba(39, 30, 27, 0.96) 100%);
+  background: linear-gradient(180deg, rgba(84, 52, 138, 0.94) 0%, rgba(56, 33, 98, 0.96) 100%);
   border: 3px solid var(--ink);
-  box-shadow: inset 0 0 0 2px var(--steel-dark), 0 4px 0 var(--ink);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px rgba(188, 150, 255, 0.28), 0 4px 0 var(--ink);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -937,11 +946,12 @@ body,
 }
 
 .unit-avatar {
-  width: 62px;
-  height: 62px;
-  background: radial-gradient(circle at 50% 45%, #5c4b42 0%, #1d1514 85%);
+  width: 64px;
+  height: 64px;
+  background: radial-gradient(circle at 50% 45%, #fff0c7 0%, #7d52c4 88%);
   border: 3px solid var(--ink);
-  box-shadow: inset 0 0 0 2px var(--steel-mid);
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px rgba(255, 240, 199, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1351,9 +1361,9 @@ body,
 }
 
 .battle-hud {
-  background: linear-gradient(180deg, #434959 0%, #242730 100%);
+  background: linear-gradient(180deg, #593596 0%, #361d61 100%);
   border-top: 4px solid var(--ink);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22);
   padding: 6px 8px;
   display: grid;
   grid-template-columns: 106px 1fr 106px;
@@ -1431,9 +1441,10 @@ body,
 
 .deploy-slot {
   position: relative;
-  background: linear-gradient(180deg, #42332e 0%, #29201d 100%);
+  background: linear-gradient(180deg, #6b43b0 0%, #442678 100%);
   border: 3px solid var(--ink);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 3px 0 var(--ink);
+  border-radius: 6px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), 0 3px 0 var(--ink);
   padding: 3px 2px 2px;
   min-height: 58px;
   display: flex;
@@ -1448,9 +1459,9 @@ body,
 }
 
 .deploy-slot.ready {
-  background: linear-gradient(180deg, #664a38 0%, #3d2b22 100%);
+  background: linear-gradient(180deg, #8b5be0 0%, #583299 100%);
   border-color: var(--gold);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 3px 0 var(--ink);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 3px 0 var(--ink);
 }
 
 .deploy-slot.ready:active { transform: translateY(2px); }
@@ -1554,7 +1565,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: linear-gradient(180deg, #3d2d27 0%, #211816 100%);
+  background: linear-gradient(180deg, #52308a 0%, #2e1854 100%);
   box-shadow: inset 0 0 0 2px var(--gold), 0 8px 0 var(--ink);
   animation: cardPop 0.28s cubic-bezier(0.2, 1.2, 0.4, 1);
 }
