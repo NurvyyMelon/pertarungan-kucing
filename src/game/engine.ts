@@ -2,10 +2,12 @@ import { audio } from '../audio/chiptune';
 import { ENEMY_MAP } from '../data/enemies';
 import { CAT_UNIT_MAP, getUnitStatsAtLevel } from '../data/units';
 import {
+  drawDetailedCatBase,
+  drawDetailedEnemyBase,
+} from '../graphics/pixelBases';
+import {
   drawBiomeBackground,
-  drawCatBase,
   drawCatSoul,
-  drawEnemyBase,
   drawPixelSprite,
   type AnimPose,
 } from '../graphics/pixelSprites';
@@ -59,6 +61,49 @@ interface SlashEffect {
   maxLife: number;
 }
 
+interface ProjectileEffect {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  arcHeight: number;
+  color: string;
+  coreColor: string;
+  size: number;
+  life: number;
+  maxLife: number;
+  kind: 'orb' | 'bakso' | 'spear' | 'fire';
+}
+
+interface LightningEffect {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  seed: number;
+}
+
+interface HyperBeamEffect {
+  fromX: number;
+  toX: number;
+  y: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface ImpactStarEffect {
+  x: number;
+  y: number;
+  color: string;
+  size: number;
+  life: number;
+  maxLife: number;
+}
+
 interface SpawnRuntime {
   ruleIndex: number;
   spawned: number;
@@ -105,6 +150,7 @@ export class BattleEngine {
   private workerLevel = 1;
   private readonly maxWorkerLevel = 8;
   private cannonCharge = 0.25;
+  private cannonRecoil = 0;
   private cannonChargeDuration: number;
   private cannonDamage: number;
   private treasureCatMult = 1;
@@ -118,6 +164,10 @@ export class BattleEngine {
   private shockwaves: ShockwaveEffect[] = [];
   private souls: SoulEffect[] = [];
   private slashes: SlashEffect[] = [];
+  private projectiles: ProjectileEffect[] = [];
+  private lightnings: LightningEffect[] = [];
+  private hyperBeams: HyperBeamEffect[] = [];
+  private impactStars: ImpactStarEffect[] = [];
   private unitCooldowns: Record<string, { remaining: number; total: number }> = {};
   private spawnRuntimes: SpawnRuntime[] = [];
   private enemiesDefeated = 0;
@@ -349,13 +399,14 @@ export class BattleEngine {
     if (this.cannonCharge < 1) return false;
 
     this.cannonCharge = 0;
+    this.cannonRecoil = 1;
     audio.playCannon();
     this.triggerShake(0.45, 9);
 
     this.beams.push({
-      x: this.catBaseX - 42,
+      x: this.catBaseX - 58,
       timer: 0,
-      duration: 0.55,
+      duration: 0.6,
       width: this.catBaseX - this.enemyBaseX,
     });
 
@@ -450,6 +501,7 @@ export class BattleEngine {
     // Visual timers
     if (this.catBaseFlash > 0) this.catBaseFlash -= dt;
     if (this.enemyBaseFlash > 0) this.enemyBaseFlash -= dt;
+    if (this.cannonRecoil > 0) this.cannonRecoil = Math.max(0, this.cannonRecoil - dt * 3.2);
     if (this.shakeTimer > 0) this.shakeTimer -= dt;
     if (this.bossAlertTimer > 0) {
       this.bossAlertTimer -= dt;
@@ -630,7 +682,7 @@ export class BattleEngine {
         if (e.stateTimer <= 0) {
           this.executeAttack(e, groundY);
           e.state = 'recover';
-          e.stateTimer = 0.16;
+          e.stateTimer = 0.3;
           e.attackReadyTimer = e.attackCooldown;
         }
         continue;
@@ -775,41 +827,22 @@ export class BattleEngine {
       hitAny = true;
       if (attacker.side === 'cat') {
         this.enemyBaseHp = Math.max(0, this.enemyBaseHp - attacker.atk);
-        this.enemyBaseFlash = 0.12;
-        this.spawnBurst(this.enemyBaseX + 30, groundY - 56, '#ffd94a', 5);
-        this.spawnFloatingText(this.enemyBaseX + 26, groundY - 108, `-${attacker.atk}`, '#ffd94a');
+        this.enemyBaseFlash = 0.14;
+        this.spawnBurst(this.enemyBaseX + 32, groundY - 62, '#ffd94a', 6);
+        this.spawnBurst(this.enemyBaseX + 34, groundY - 56, '#7a6c66', 4);
+        this.spawnFloatingText(this.enemyBaseX + 26, groundY - 122, `-${attacker.atk}`, '#ffd94a');
       } else {
         this.catBaseHp = Math.max(0, this.catBaseHp - attacker.atk);
-        this.catBaseFlash = 0.12;
-        this.spawnBurst(this.catBaseX - 30, groundY - 56, '#ff5252', 5);
-        this.spawnFloatingText(this.catBaseX - 26, groundY - 108, `-${attacker.atk}`, '#ff6b6b');
+        this.catBaseFlash = 0.14;
+        this.spawnBurst(this.catBaseX - 32, groundY - 62, '#ff5252', 6);
+        this.spawnBurst(this.catBaseX - 34, groundY - 56, '#cfc0ad', 4);
+        this.spawnFloatingText(this.catBaseX - 26, groundY - 122, `-${attacker.atk}`, '#ff6b6b');
         this.triggerShake(0.15, 4);
       }
     }
 
     if (hitAny) {
-      const slashDir = attacker.side === 'cat' ? -1 : 1;
-      const slashColor =
-        attacker.defId === 'dukun'
-          ? '#c084fc'
-          : attacker.defId === 'meongzilla'
-            ? '#4df2ff'
-            : attacker.defId === 'oyen'
-              ? '#ff9429'
-              : attacker.isBoss
-                ? '#ff4081'
-                : didCrit
-                  ? '#ffd94a'
-                  : '#fff6cc';
-      this.slashes.push({
-        x: attacker.x + slashDir * Math.min(attacker.range * 0.65, 58),
-        y: groundY + attacker.yOffset - attacker.height * 0.55,
-        dir: slashDir,
-        color: slashColor,
-        size: attacker.areaAttack || attacker.isBoss ? 30 : 18,
-        life: 0.18,
-        maxLife: 0.18,
-      });
+      this.spawnSignatureAttackVfx(attacker, chosenTargets, hitsBase, groundY, didCrit);
 
       if (didCrit) {
         audio.playCrit();
@@ -817,6 +850,183 @@ export class BattleEngine {
       } else {
         audio.playHit(attacker.areaAttack || attacker.isBoss);
       }
+    }
+  }
+
+  private spawnSignatureAttackVfx(
+    attacker: BattleEntity,
+    chosenTargets: BattleEntity[],
+    hitsBase: boolean,
+    groundY: number,
+    didCrit: boolean
+  ) {
+    const dir: -1 | 1 = attacker.side === 'cat' ? -1 : 1;
+    const primary = chosenTargets[0];
+    const targetX = primary
+      ? primary.x
+      : hitsBase
+        ? attacker.side === 'cat'
+          ? this.enemyBaseX + 28
+          : this.catBaseX - 28
+        : attacker.x + dir * Math.min(attacker.range, 64);
+    const targetY = primary
+      ? groundY + primary.yOffset - primary.height * 0.55
+      : groundY - 58;
+    const fromX = attacker.x + dir * 16;
+    const fromY = groundY + attacker.yOffset - attacker.height * 0.65;
+
+    // Impact star flash on hit target(s)
+    this.impactStars.push({
+      x: targetX,
+      y: targetY,
+      color: didCrit ? '#ffd94a' : attacker.side === 'cat' ? '#fff7d6' : '#ff6b7a',
+      size: didCrit || attacker.isBoss || attacker.areaAttack ? 22 : 14,
+      life: 0.2,
+      maxLife: 0.2,
+    });
+
+    const id = attacker.defId;
+    if (id === 'meongzilla') {
+      // Massive plasma hyper-beam!
+      this.hyperBeams.push({
+        fromX,
+        toX: Math.min(fromX, targetX - 30),
+        y: fromY + 6,
+        color: attacker.evolved ? '#ffd94a' : '#4df2ff',
+        life: 0.34,
+        maxLife: 0.34,
+      });
+      this.triggerShake(0.24, 6);
+    } else if (id === 'kaki_panjang') {
+      // Crackling pixel lightning kick/bolt!
+      this.lightnings.push({
+        fromX,
+        fromY,
+        toX: targetX,
+        toY: targetY,
+        color: attacker.evolved ? '#4df2ff' : '#ffd94a',
+        life: 0.24,
+        maxLife: 0.24,
+        seed: Math.random() * 100,
+      });
+    } else if (id === 'dukun') {
+      // Arcane purple-cyan magic orb + ground rune ring
+      this.projectiles.push({
+        fromX,
+        fromY,
+        toX: targetX,
+        toY: targetY,
+        arcHeight: 36,
+        color: '#a864ff',
+        coreColor: '#4df2ff',
+        size: 11,
+        life: 0.24,
+        maxLife: 0.24,
+        kind: 'orb',
+      });
+      this.shockwaves.push({
+        x: targetX,
+        radius: 8,
+        maxRadius: 54,
+        color: '#a864ff',
+        life: 0.3,
+        maxLife: 0.3,
+      });
+    } else if (id === 'bakso') {
+      // Giant steaming Bakso Urat lobbed in a juicy parabolic arc!
+      this.projectiles.push({
+        fromX,
+        fromY,
+        toX: targetX,
+        toY: targetY,
+        arcHeight: 46,
+        color: '#8c6b54',
+        coreColor: '#4df2ff',
+        size: 13,
+        life: 0.26,
+        maxLife: 0.26,
+        kind: 'bakso',
+      });
+      this.shockwaves.push({
+        x: targetX,
+        radius: 6,
+        maxRadius: 48,
+        color: '#4df2ff',
+        life: 0.26,
+        maxLife: 0.26,
+      });
+    } else if (id === 'nelayan') {
+      // Flying harpoon / pirate cannonball
+      this.projectiles.push({
+        fromX,
+        fromY,
+        toX: targetX,
+        toY: targetY,
+        arcHeight: 22,
+        color: attacker.evolved ? '#383c4a' : '#4df2ff',
+        coreColor: '#ffd94a',
+        size: 10,
+        life: 0.2,
+        maxLife: 0.2,
+        kind: 'spear',
+      });
+    } else if (id === 'ular' || id === 'gagak' || id === 'boss_jago') {
+      // Ranged enemy venom / shadow / fire volley
+      this.projectiles.push({
+        fromX,
+        fromY,
+        toX: targetX,
+        toY: targetY,
+        arcHeight: 28,
+        color: id === 'boss_jago' ? '#ff5722' : id === 'gagak' ? '#9c52ff' : '#3cd46a',
+        coreColor: '#fff275',
+        size: id === 'boss_jago' ? 14 : 9,
+        life: 0.24,
+        maxLife: 0.24,
+        kind: 'fire',
+      });
+    } else if (
+      id === 'titan' ||
+      id === 'gendut' ||
+      id === 'banteng' ||
+      id === 'buaya' ||
+      id === 'boss_mandor' ||
+      id === 'boss_doge_titan'
+    ) {
+      // Heavy Jump-Slam Ground Shockwave + Stone Debris!
+      this.shockwaves.push({
+        x: targetX,
+        radius: 10,
+        maxRadius: attacker.isBoss ? 92 : 56,
+        color: attacker.side === 'cat' ? '#ffd94a' : '#ff4757',
+        life: 0.32,
+        maxLife: 0.32,
+      });
+      this.spawnBurst(targetX, groundY - 4, '#9c8d7c', attacker.isBoss ? 10 : 6);
+      if (attacker.isBoss || id === 'titan') {
+        this.triggerShake(0.2, attacker.isBoss ? 7 : 4);
+      }
+    } else {
+      // Expressive sweeping multi-layered crescent blade slash!
+      const slashColor =
+        id === 'oyen'
+          ? '#ff9429'
+          : id === 'ninja'
+            ? '#ff4757'
+            : id === 'garong'
+              ? '#ffd94a'
+              : didCrit
+                ? '#ffd94a'
+                : '#fff6cc';
+      this.slashes.push({
+        x: (fromX + targetX) * 0.5,
+        y: targetY,
+        dir,
+        color: slashColor,
+        size: attacker.areaAttack ? 34 : 22,
+        life: 0.24,
+        maxLife: 0.24,
+      });
     }
   }
 
@@ -970,6 +1180,26 @@ export class BattleEngine {
       sl.life -= dt;
     }
     this.slashes = this.slashes.filter((sl) => sl.life > 0);
+
+    for (const pr of this.projectiles) {
+      pr.life -= dt;
+    }
+    this.projectiles = this.projectiles.filter((pr) => pr.life > 0);
+
+    for (const lt of this.lightnings) {
+      lt.life -= dt;
+    }
+    this.lightnings = this.lightnings.filter((lt) => lt.life > 0);
+
+    for (const hb of this.hyperBeams) {
+      hb.life -= dt;
+    }
+    this.hyperBeams = this.hyperBeams.filter((hb) => hb.life > 0);
+
+    for (const st of this.impactStars) {
+      st.life -= dt;
+    }
+    this.impactStars = this.impactStars.filter((st) => st.life > 0);
   }
 
   private finishBattle(victory: boolean) {
@@ -1078,8 +1308,8 @@ export class BattleEngine {
     ctx.save();
     ctx.translate(-Math.round(this.cameraX), 0);
 
-    // Enemy Base & Cat Base (with animated flags, flickering torches & glowing runes!)
-    drawEnemyBase(
+    // Detailed 16-bit Pixel Art Medieval Fortresses (with banners, torches, glowing runes & recoil!)
+    drawDetailedEnemyBase(
       ctx,
       this.enemyBaseX,
       groundY,
@@ -1088,66 +1318,95 @@ export class BattleEngine {
       this.enemyBaseFlash,
       this.elapsed
     );
-    drawCatBase(
+    drawDetailedCatBase(
       ctx,
       this.catBaseX,
       groundY,
       this.catBaseHp / this.catBaseMaxHp,
       this.cannonCharge,
       this.catBaseFlash,
-      this.elapsed
+      this.elapsed,
+      this.cannonRecoil
     );
 
-    // Floating Base HP Bars
-    this.drawBaseHpBar(ctx, this.enemyBaseX, groundY - 154, this.enemyBaseHp, this.enemyBaseMaxHp, '#ff4757');
-    this.drawBaseHpBar(ctx, this.catBaseX, groundY - 154, this.catBaseHp, this.catBaseMaxHp, '#39c964');
+    // Floating Base HP Bars (adaptively placed right above scaled castles)
+    const baseFit = Math.min(1, Math.max(0.7, (groundY - 24) / 192));
+    const baseBarY = Math.max(46, Math.round(groundY - 190 * baseFit));
+    this.drawBaseHpBar(ctx, this.enemyBaseX, baseBarY, this.enemyBaseHp, this.enemyBaseMaxHp, '#ff4757');
+    this.drawBaseHpBar(ctx, this.catBaseX, baseBarY, this.catBaseHp, this.catBaseMaxHp, '#39c964');
 
     // Sort entities by yOffset for clean depth layering
     const sorted = [...this.entities].sort((a, b) => a.yOffset - b.yOffset);
+    const heavyIds = new Set(['titan', 'gendut', 'banteng', 'buaya', 'boss_mandor', 'boss_doge_titan']);
     for (const e of sorted) {
       if (e.state === 'dead') continue;
       let pose: AnimPose = 'walk0';
+      let drawOffsetX = 0;
       let jumpY = 0;
       let tilt = 0;
       let scaleX = 1;
       let scaleY = 1;
+      const forwardDir = e.side === 'cat' ? -1 : 1;
+      const isHeavy = heavyIds.has(e.defId);
 
       if (e.state === 'kb') {
         pose = 'kb';
         const kbT = 1 - Math.max(0, e.stateTimer) / 0.36;
-        jumpY = -Math.sin(kbT * Math.PI) * 34;
-        tilt = (e.side === 'cat' ? 1 : -1) * (0.35 + kbT * 0.45);
-        scaleX = 0.92;
-        scaleY = 1.08;
+        jumpY = -Math.sin(kbT * Math.PI) * 36;
+        tilt = -forwardDir * (0.35 + kbT * 0.55);
+        scaleX = 0.9;
+        scaleY = 1.1;
       } else if (e.state === 'windup') {
         pose = 'walk0';
         const wProg = 1 - Math.max(0, e.stateTimer) / Math.max(0.05, e.attackWindup);
-        // Coil back anticipation
-        tilt = (e.side === 'cat' ? 1 : -1) * 0.14 * wProg;
-        scaleX = 1 - 0.12 * wProg;
-        scaleY = 1 + 0.12 * wProg;
+        const eased = wProg * wProg; // ease-in anticipation!
+        // Pull back & coil up (heavy smashers leap high into the air!)
+        drawOffsetX = -forwardDir * (isHeavy ? 6 : 10) * eased;
+        jumpY = isHeavy ? -Math.sin(wProg * Math.PI * 0.5) * 26 : -eased * 4;
+        tilt = -forwardDir * (isHeavy ? 0.22 : 0.18) * eased;
+        scaleX = 1 - 0.14 * eased;
+        scaleY = 1 + 0.16 * eased;
       } else if (e.state === 'recover') {
-        pose = 'attack';
-        // Snappy forward strike squash & stretch
-        tilt = (e.side === 'cat' ? -1 : 1) * 0.16;
-        scaleX = 1.18;
-        scaleY = 0.88;
+        const rProg = 1 - Math.max(0, e.stateTimer) / 0.3;
+        pose = rProg < 0.65 ? 'attack' : 'walk0';
+        // Explosive forward lunge decaying with elastic spring rebound!
+        const decay = Math.pow(1 - rProg, 2.2);
+        const spring = Math.sin(rProg * Math.PI * 2) * (1 - rProg) * 0.12;
+        drawOffsetX = forwardDir * (isHeavy ? 14 : 20) * decay;
+        jumpY = isHeavy ? 2 * decay : -Math.sin(rProg * Math.PI) * 5;
+        tilt = forwardDir * (0.24 * decay) + spring;
+        scaleX = 1 + 0.24 * decay - spring;
+        scaleY = 1 - 0.18 * decay + spring;
       } else if (e.freezeTimer <= 0) {
-        const stride = Math.sin(e.animTime * 11);
+        const stride = Math.sin(e.animTime * 12);
+        const hop = Math.abs(stride);
         pose = stride > 0 ? 'walk1' : 'walk0';
-        jumpY = -Math.abs(stride) * 4;
-        tilt = stride * 0.05;
-        scaleX = 1 + stride * 0.04;
-        scaleY = 1 - stride * 0.04;
+        jumpY = -hop * 5;
+        tilt = stride * 0.065;
+        // Squash on landing, stretch at peak of hop!
+        scaleX = 1 + (0.5 - hop) * 0.12;
+        scaleY = 1 - (0.5 - hop) * 0.12;
       }
 
-      const hoverY = e.traits.includes('terbang') ? -14 + Math.sin(e.animTime * 5) * 5 : 0;
+      const hoverY = e.traits.includes('terbang') ? -15 + Math.sin(e.animTime * 5.5) * 5 : 0;
+
+      // Subtle charge glow aura during windup for ranged / caster / boss units!
+      if (e.state === 'windup' && (e.isBoss || e.range >= 100 || e.evolved)) {
+        const pulse = 8 + Math.sin(this.elapsed * 30) * 3;
+        ctx.fillStyle = e.side === 'cat' ? 'rgba(255, 217, 74, 0.55)' : 'rgba(255, 71, 87, 0.55)';
+        ctx.fillRect(
+          Math.round(e.x + drawOffsetX + forwardDir * 14 - pulse / 2),
+          Math.round(groundY + e.yOffset + jumpY + hoverY - e.height * 0.65 - pulse / 2),
+          Math.round(pulse),
+          Math.round(pulse)
+        );
+      }
 
       drawPixelSprite(
         ctx,
         e.spriteKey,
         pose,
-        e.x,
+        e.x + drawOffsetX,
         groundY + e.yOffset + jumpY + hoverY,
         e.width,
         e.height,
@@ -1175,12 +1434,13 @@ export class BattleEngine {
       }
     }
 
-    // Meriam Meong Laser Beams
+    // Meriam Meong Crackling Arcane Laser Beams
+    const cannonMuzzleY = groundY - Math.round(138 * baseFit);
     for (const b of this.beams) {
       const alpha = Math.max(0, 1 - b.timer / b.duration);
-      const beamH = 38 * alpha + 10;
-      const beamY = groundY - 56 - beamH / 2;
-      ctx.fillStyle = `rgba(77, 242, 255, ${alpha * 0.75})`;
+      const beamH = 44 * alpha + 12;
+      const beamY = cannonMuzzleY - beamH / 2;
+      ctx.fillStyle = `rgba(77, 242, 255, ${alpha * 0.78})`;
       ctx.fillRect(this.enemyBaseX - 10, beamY, b.x - (this.enemyBaseX - 10), beamH);
       ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
       ctx.fillRect(
@@ -1189,6 +1449,78 @@ export class BattleEngine {
         b.x - (this.enemyBaseX - 10),
         beamH * 0.44
       );
+      // Crackling electric pixel zig-zag along the beam
+      ctx.strokeStyle = `rgba(255, 235, 130, ${alpha})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let lx = this.enemyBaseX; lx <= b.x; lx += 36) {
+        const ly = cannonMuzzleY + (Math.sin(lx * 0.2 + this.elapsed * 45) * beamH * 0.45);
+        if (lx === this.enemyBaseX) ctx.moveTo(lx, ly);
+        else ctx.lineTo(lx, ly);
+      }
+      ctx.stroke();
+    }
+
+    // Meongzilla Plasma Hyper-Beams
+    for (const hb of this.hyperBeams) {
+      const a = Math.max(0, hb.life / hb.maxLife);
+      const h = 26 * a + 6;
+      const x0 = Math.min(hb.fromX, hb.toX);
+      const w = Math.abs(hb.fromX - hb.toX) + 40;
+      ctx.fillStyle = hb.color;
+      ctx.globalAlpha = a * 0.8;
+      ctx.fillRect(x0, hb.y - h / 2, w, h);
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = a;
+      ctx.fillRect(x0, hb.y - h * 0.24, w, h * 0.48);
+      ctx.globalAlpha = 1;
+    }
+
+    // Crackling Sniper Lightning Bolts
+    for (const lt of this.lightnings) {
+      const a = Math.max(0, lt.life / lt.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = lt.color;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      const segs = 6;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const px = lt.fromX + (lt.toX - lt.fromX) * t;
+        const jitter = i === 0 || i === segs ? 0 : Math.sin(i * 4.7 + lt.seed + this.elapsed * 40) * 14;
+        const py = lt.fromY + (lt.toY - lt.fromY) * t + jitter;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Flying Parabolic Pixel Projectiles (Bakso, Arcane Orbs, Harpoons, Fireballs)
+    for (const pr of this.projectiles) {
+      const t = 1 - Math.max(0, pr.life / pr.maxLife);
+      const px = pr.fromX + (pr.toX - pr.fromX) * t;
+      const py = pr.fromY + (pr.toY - pr.fromY) * t - Math.sin(t * Math.PI) * pr.arcHeight;
+      const s = pr.size;
+      // Trail ghost
+      const pt = Math.max(0, t - 0.14);
+      const tx = pr.fromX + (pr.toX - pr.fromX) * pt;
+      const ty = pr.fromY + (pr.toY - pr.fromY) * pt - Math.sin(pt * Math.PI) * pr.arcHeight;
+      ctx.fillStyle = pr.color;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(Math.round(tx - s * 0.35), Math.round(ty - s * 0.35), Math.round(s * 0.7), Math.round(s * 0.7));
+      ctx.globalAlpha = 1;
+      // Crisp pixel projectile outline + core
+      ctx.fillStyle = '#0d0914';
+      ctx.fillRect(Math.round(px - s / 2 - 2), Math.round(py - s / 2 - 2), s + 4, s + 4);
+      ctx.fillStyle = pr.color;
+      ctx.fillRect(Math.round(px - s / 2), Math.round(py - s / 2), s, s);
+      ctx.fillStyle = pr.coreColor;
+      ctx.fillRect(Math.round(px - s * 0.25), Math.round(py - s * 0.25), Math.round(s * 0.5), Math.round(s * 0.5));
     }
 
     // Shockwaves
@@ -1203,18 +1535,42 @@ export class BattleEngine {
       ctx.globalAlpha = 1;
     }
 
-    // Pixel Slash Arcs on attack hit!
+    // Sweeping Multi-Layered Pixel Crescent Blade Slashes!
     for (const sl of this.slashes) {
-      const a = Math.max(0, sl.life / sl.maxLife);
+      const prog = 1 - Math.max(0, sl.life / sl.maxLife);
+      const a = Math.max(0, 1 - prog);
       ctx.save();
       ctx.globalAlpha = a;
+      const sweep = sl.dir < 0 ? Math.PI * 0.55 + prog * 0.6 : -Math.PI * 0.45 + prog * 0.6;
+      const r = sl.size * (0.9 + prog * 0.4);
+      // Outer colored blade crescent
       ctx.strokeStyle = sl.color;
-      ctx.lineWidth = Math.max(3, 6 * a);
+      ctx.lineWidth = Math.max(4, 10 * a);
       ctx.beginPath();
-      const startAng = sl.dir < 0 ? Math.PI * 0.65 : -Math.PI * 0.35;
-      const endAng = sl.dir < 0 ? Math.PI * 1.35 : Math.PI * 0.35;
-      ctx.arc(sl.x, sl.y, sl.size * (1.25 - a * 0.3), startAng, endAng);
+      ctx.arc(sl.x, sl.y, r, sweep, sweep + Math.PI * 0.72);
       ctx.stroke();
+      // White hot inner edge
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(2, 4 * a);
+      ctx.beginPath();
+      ctx.arc(sl.x, sl.y, r - 3, sweep + 0.1, sweep + Math.PI * 0.6);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Crisp Pixel Impact Starburst Crosses (+)
+    for (const st of this.impactStars) {
+      const a = Math.max(0, st.life / st.maxLife);
+      const sz = Math.round(st.size * (1.25 - a * 0.35));
+      const rx = Math.round(st.x);
+      const ry = Math.round(st.y);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = st.color;
+      ctx.fillRect(rx - sz, ry - 2, sz * 2, 5);
+      ctx.fillRect(rx - 2, ry - sz, 5, sz * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rx - 4, ry - 4, 8, 8);
       ctx.restore();
     }
 

@@ -20,9 +20,11 @@ import {
 } from '../game/save';
 import { pxIcon } from '../graphics/pixelIcons';
 import {
+  drawDetailedCatBase,
+  drawDetailedEnemyBase,
+} from '../graphics/pixelBases';
+import {
   drawBiomeBackground,
-  drawCatBase,
-  drawEnemyBase,
   drawPixelSprite,
   getSpriteDataUrl,
 } from '../graphics/pixelSprites';
@@ -243,8 +245,8 @@ export class PertarunganKucingApp {
       drawBiomeBackground(ctx, biome, vw, vh, groundY, t * 20, vw + 420, t);
 
       if (showParade) {
-        drawEnemyBase(ctx, 56, groundY, biome, 1, 0, t);
-        drawCatBase(ctx, vw - 56, groundY, 1, (t * 0.28) % 1, 0, t);
+        drawDetailedEnemyBase(ctx, 64, groundY, biome, 1, 0, t);
+        drawDetailedCatBase(ctx, vw - 64, groundY, 1, (t * 0.32) % 1, 0, t);
 
         for (let i = 0; i < enemies.length; i++) {
           const e = enemies[i];
@@ -286,7 +288,7 @@ export class PertarunganKucingApp {
         <div class="title-content">
           <div class="title-pill">
             ${pxIcon('sword', 14)}
-            <span>MEDIEVAL PIXEL BATTLE CATS • v1.2</span>
+            <span>MEDIEVAL PIXEL BATTLE CATS • v1.3</span>
           </div>
 
           <div class="title-hero-showcase">
