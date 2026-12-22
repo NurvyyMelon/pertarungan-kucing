@@ -18,12 +18,47 @@ import {
   writeSave,
   type GachaPullResult,
 } from '../game/save';
-import { getSpriteDataUrl } from '../graphics/pixelSprites';
-import type { BattleResult, SaveData, TreasureGrade } from '../types';
+import { pxIcon } from '../graphics/pixelIcons';
+import {
+  drawBiomeBackground,
+  drawCatBase,
+  drawEnemyBase,
+  drawPixelSprite,
+  getSpriteDataUrl,
+} from '../graphics/pixelSprites';
+import type { BattleResult, BiomeId, SaveData, TreasureGrade } from '../types';
 
 type ScreenMode = 'title' | 'hub' | 'battle';
 type HubTab = 'map' | 'deck' | 'upgrade' | 'gacha';
 type UpgradeSubTab = 'units' | 'base';
+
+const BIOME_GRADIENTS: Record<BiomeId, string> = {
+  gang: 'linear-gradient(135deg, #2d6fb8 0%, #4d9be6 100%)',
+  warung: 'linear-gradient(135deg, #b8561e 0%, #e89643 100%)',
+  pasar: 'linear-gradient(135deg, #4b2f6e 0%, #b8534c 100%)',
+  sawah: 'linear-gradient(135deg, #3c7a38 0%, #cf7a3c 100%)',
+  pelabuhan: 'linear-gradient(135deg, #1b4f8c 0%, #3ca6d9 100%)',
+  lapangan: 'linear-gradient(135deg, #9c2424 0%, #d9783b 100%)',
+  hutan: 'linear-gradient(135deg, #152b38 0%, #265947 100%)',
+  jembatan: 'linear-gradient(135deg, #1d396e 0%, #4b8ec7 100%)',
+  merapi: 'linear-gradient(135deg, #4f1218 0%, #c93b14 100%)',
+  istana: 'linear-gradient(135deg, #28104a 0%, #7a217a 100%)',
+};
+
+const BIOME_DOT_COLOR: Record<BiomeId, string> = {
+  gang: '#5bb4ff',
+  warung: '#ff9f43',
+  pasar: '#e86f68',
+  sawah: '#64d158',
+  pelabuhan: '#4dc4ff',
+  lapangan: '#ff5252',
+  hutan: '#36b57c',
+  jembatan: '#6ba4ff',
+  merapi: '#ff612b',
+  istana: '#c45cff',
+};
+
+const SLOT_KEYS = ['1', '2', '3', '4', '5', 'Q', 'E', 'R', 'T', 'Y'];
 
 export class PertarunganKucingApp {
   private root: HTMLElement;
@@ -33,14 +68,17 @@ export class PertarunganKucingApp {
   private upgradeSubTab: UpgradeSubTab = 'units';
   private selectedStageId = 1;
   private lastGachaResults: GachaPullResult[] = [];
+  private gachaJustRolled = false;
   private activeEngine: BattleEngine | null = null;
+  private titleAnimRaf: number | null = null;
   private activeStageId = 1;
   private battleResult: BattleResult | null = null;
   private showPauseModal = false;
+  private toastTimeout: number | null = null;
 
-  // Live battle HUD DOM references (updated without full re-render for silky 60fps tap feel)
   private hudRefs: {
     moneyVal?: HTMLElement;
+    moneyFill?: HTMLElement;
     moneySub?: HTMLElement;
     workerBtn?: HTMLButtonElement;
     workerLvl?: HTMLElement;
@@ -66,8 +104,6 @@ export class PertarunganKucingApp {
     this.root = root;
     this.save = loadSave();
     audio.setSettings(this.save.settings.bgmEnabled, this.save.settings.sfxEnabled);
-
-    // Select highest unlocked stage by default
     this.selectedStageId = this.getHighestUnlockedStageId();
 
     this.keyHandlerBound = (e) => this.handleBattleKey(e);
@@ -87,6 +123,23 @@ export class PertarunganKucingApp {
     return this.save.clearedStages.includes(stageId - 1);
   }
 
+  private showToast(message: string) {
+    const existing = document.querySelector('.toast-banner');
+    if (existing) existing.remove();
+    if (this.toastTimeout !== null) {
+      window.clearTimeout(this.toastTimeout);
+    }
+
+    const el = document.createElement('div');
+    el.className = 'toast-banner';
+    el.innerHTML = `${pxIcon('crown', 16)} <span>${message}</span>`;
+    document.body.appendChild(el);
+    this.toastTimeout = window.setTimeout(() => {
+      el.remove();
+      this.toastTimeout = null;
+    }, 1800);
+  }
+
   private handleBattleKey(e: KeyboardEvent) {
     if (this.screen !== 'battle' || !this.activeEngine || this.battleResult) return;
     if (e.key === 'Escape') {
@@ -102,19 +155,28 @@ export class PertarunganKucingApp {
       e.preventDefault();
       this.activeEngine.fireCannon();
     } else if (k === 'arrowleft' || k === 'a') {
-      this.activeEngine.panCamera(-90);
+      this.activeEngine.panCamera(-95);
     } else if (k === 'arrowright' || k === 'd') {
-      this.activeEngine.panCamera(90);
+      this.activeEngine.panCamera(95);
     } else {
-      const slotKeys = ['1', '2', '3', '4', '5', 'q', 'e', 'r', 't', 'y'];
-      const idx = slotKeys.indexOf(k);
+      const idx = SLOT_KEYS.map((x) => x.toLowerCase()).indexOf(k);
       if (idx >= 0 && idx < this.save.deck.length) {
         this.activeEngine.deployUnit(this.save.deck[idx]);
       }
     }
   }
 
+  private stopTitleAnim() {
+    if (this.titleAnimRaf !== null) {
+      cancelAnimationFrame(this.titleAnimRaf);
+      this.titleAnimRaf = null;
+    }
+  }
+
   private render() {
+    if (this.screen !== 'title') {
+      this.stopTitleAnim();
+    }
     if (this.screen !== 'battle' && this.activeEngine) {
       this.activeEngine.destroy();
       this.activeEngine = null;
@@ -129,39 +191,49 @@ export class PertarunganKucingApp {
     }
   }
 
-  // ==================== TITLE SCREEN ====================
+  // ==================== TITLE SCREEN (LIVE PIXEL BATTLE BACKDROP) ====================
   private renderTitleScreen() {
-    const paradeKeys = [
-      'cat_kampung',
-      'cat_gendut',
-      'cat_oyen',
-      'cat_ojek',
-      'cat_ninja',
-      'cat_meongzilla',
-    ];
-    const imgs = paradeKeys
-      .map((k) => `<img class="pixel-art" src="${getSpriteDataUrl(k)}" alt="${k}" />`)
-      .join('');
+    this.stopTitleAnim();
+    const treasure = getTreasureBonuses(this.save.treasures);
 
     this.root.innerHTML = `
       <div class="screen title-screen">
-        <div class="title-badge">EDISI PIXEL NUSANTARA v1.0</div>
-        <h1 class="title-logo">PERTARUNGAN<br/>KUCING</h1>
-        <p class="title-sub">Pimpin Pasukan Kucing Oyen, Gendut & Meongzilla Rebut Nusantara!</p>
-        <div class="title-parade">${imgs}</div>
-        <div class="title-actions">
-          <button class="px-btn green" id="btn-start" style="font-size:16px;padding:12px 26px;">
-            ▶ ${this.save.clearedStages.length > 0 ? 'LANJUTKAN PERANG' : 'MULAI PERANG'}
-          </button>
-          <button class="px-btn dark" id="btn-title-bgm">
-            BGM: ${this.save.settings.bgmEnabled ? 'ON' : 'OFF'}
-          </button>
-          <button class="px-btn dark" id="btn-title-sfx">
-            SFX: ${this.save.settings.sfxEnabled ? 'ON' : 'OFF'}
-          </button>
-        </div>
-        <div style="font-size:11px;color:#fff3d6;opacity:0.88;margin-top:4px;">
-          Stage Selesai: ${this.save.clearedStages.length}/${STAGES.length} • Unit Terbuka: ${this.save.unlockedUnits.length}/${CAT_UNITS.length}
+        <canvas class="title-bg-canvas pixel-art" id="title-bg-canvas"></canvas>
+        <div class="title-vignette"></div>
+
+        <div class="title-content">
+          <div class="title-pill">
+            ${pxIcon('sword', 14)}
+            <span>PIXEL BATTLE CATS • EDISI NUSANTARA</span>
+          </div>
+
+          <div class="title-logo-wrap">
+            <h1 class="title-logo">PERTARUNGAN<br/>KUCING</h1>
+            <p class="title-sub">Kucing Oyen, Gendut & Meongzilla Rebut 10 Wilayah!</p>
+          </div>
+
+          <div class="title-cta-row">
+            <button class="px-btn green lg" id="btn-start">
+              ${pxIcon('play', 18)}
+              <span>${this.save.clearedStages.length > 0 ? 'LANJUTKAN' : 'MULAI PERANG'}</span>
+            </button>
+            <button class="px-btn dark" id="btn-title-bgm">
+              ${pxIcon(this.save.settings.bgmEnabled ? 'musicOn' : 'musicOff', 16)}
+              <span>BGM</span>
+            </button>
+            <button class="px-btn dark" id="btn-title-sfx">
+              ${pxIcon(this.save.settings.sfxEnabled ? 'sfxOn' : 'sfxOff', 16)}
+              <span>SFX</span>
+            </button>
+          </div>
+
+          <div class="title-progress-strip">
+            <span>Stage: <strong>${this.save.clearedStages.length}/${STAGES.length}</strong></span>
+            <span>•</span>
+            <span>Unit: <strong>${this.save.unlockedUnits.length}/${CAT_UNITS.length}</strong></span>
+            <span>•</span>
+            <span>Harta: <strong>${treasure.totalPoints}/${treasure.maxPoints}</strong></span>
+          </div>
         </div>
       </div>
     `;
@@ -190,6 +262,72 @@ export class PertarunganKucingApp {
       if (this.save.settings.sfxEnabled) audio.playClick();
       this.renderTitleScreen();
     });
+
+    this.startTitleBackdropAnim();
+  }
+
+  private startTitleBackdropAnim() {
+    const canvas = this.root.querySelector('#title-bg-canvas') as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d')!;
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(320, Math.floor(canvas.clientWidth * dpr));
+      canvas.height = Math.max(200, Math.floor(canvas.clientHeight * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+
+    const cats = [
+      { key: 'cat_kampung', x: 0.78, spd: 32, w: 38, h: 38 },
+      { key: 'cat_gendut', x: 0.66, spd: 24, w: 46, h: 48 },
+      { key: 'cat_oyen_evo', x: 0.56, spd: 42, w: 42, h: 42 },
+      { key: 'cat_ojek', x: 0.9, spd: 58, w: 46, h: 38 },
+      { key: 'cat_ninja', x: 0.42, spd: 48, w: 42, h: 42 },
+      { key: 'cat_meongzilla', x: 0.85, spd: 22, w: 68, h: 68 },
+    ];
+    const enemies = [
+      { key: 'enemy_tikus', x: 0.16, spd: 28, w: 34, h: 30 },
+      { key: 'enemy_ayam', x: 0.25, spd: 36, w: 42, h: 42 },
+      { key: 'enemy_babi', x: 0.08, spd: 44, w: 46, h: 40 },
+    ];
+
+    const startTs = performance.now();
+    const tick = (now: number) => {
+      if (this.screen !== 'title') return;
+      const t = (now - startTs) / 1000;
+      const vw = canvas.clientWidth || 800;
+      const vh = canvas.clientHeight || 450;
+      if (Math.abs(canvas.width / Math.min(window.devicePixelRatio || 1, 2) - vw) > 4) {
+        resize();
+      }
+
+      const groundY = Math.round(vh * 0.84);
+      drawBiomeBackground(ctx, 'sawah', vw, vh, groundY, t * 18, vw + 400, t);
+
+      drawEnemyBase(ctx, 56, groundY, 'sawah', 1, 0);
+      drawCatBase(ctx, vw - 56, groundY, 1, (t * 0.25) % 1, 0);
+
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        const px = 90 + (((e.x * vw + t * e.spd) % Math.max(120, vw * 0.45)));
+        const pose = Math.floor(t * 5 + i) % 2 === 0 ? 'walk0' : 'walk1';
+        drawPixelSprite(ctx, e.key, pose, px, groundY + (i % 2) * 4, e.w, e.h);
+      }
+
+      for (let i = 0; i < cats.length; i++) {
+        const c = cats[i];
+        const span = Math.max(160, vw * 0.56);
+        const offset = (c.x * span + t * c.spd) % span;
+        const px = vw - 90 - offset;
+        const pose = Math.floor(t * 6 + i) % 2 === 0 ? 'walk0' : 'walk1';
+        drawPixelSprite(ctx, c.key, pose, px, groundY + ((i % 3) - 1) * 4, c.w, c.h);
+      }
+
+      this.titleAnimRaf = requestAnimationFrame(tick);
+    };
+    this.titleAnimRaf = requestAnimationFrame(tick);
   }
 
   // ==================== HUB SCREEN ====================
@@ -197,28 +335,56 @@ export class PertarunganKucingApp {
     const treasure = getTreasureBonuses(this.save.treasures);
 
     this.root.innerHTML = `
-      <div class="screen">
+      <div class="screen hub-screen">
         <div class="top-bar">
           <div class="top-bar-left">
-            <button class="px-btn dark sm" id="btn-back-title">⌂</button>
-            <div class="resource-pill xp"><span class="lbl">XP</span> ${this.save.xp.toLocaleString('id-ID')}</div>
-            <div class="resource-pill fish"><span class="lbl">IKAN ASIN</span> ${this.save.ikanAsin.toLocaleString('id-ID')}</div>
-            <div class="resource-pill ticket"><span class="lbl">TIKET</span> ${this.save.tiketGacha}</div>
-          </div>
-          <div class="top-bar-right">
-            <div class="resource-pill" title="Bonus Harta Karun ke Stat & Uang">
-              <span class="lbl">HARTA</span> ${treasure.totalPoints}/${treasure.maxPoints} (+${Math.round((treasure.catStatMult - 1) * 100)}%)
+            <button class="px-btn dark sm" id="btn-back-title" title="Kembali ke Judul">
+              ${pxIcon('home', 16)}
+            </button>
+            <div class="res-badge xp">
+              ${pxIcon('xp', 18)}
+              <div><span class="res-lbl">XP</span><span class="res-val">${this.save.xp.toLocaleString('id-ID')}</span></div>
             </div>
-            <button class="px-btn dark sm" id="btn-hub-bgm">♪ ${this.save.settings.bgmEnabled ? 'ON' : 'OFF'}</button>
-            <button class="px-btn dark sm" id="btn-hub-sfx">🔊 ${this.save.settings.sfxEnabled ? 'ON' : 'OFF'}</button>
+            <div class="res-badge fish">
+              ${pxIcon('fish', 18)}
+              <div><span class="res-lbl">IKAN ASIN</span><span class="res-val">${this.save.ikanAsin.toLocaleString('id-ID')}</span></div>
+            </div>
+            <div class="res-badge ticket">
+              ${pxIcon('ticket', 18)}
+              <div><span class="res-lbl">TIKET</span><span class="res-val">${this.save.tiketGacha}</span></div>
+            </div>
+          </div>
+
+          <div class="top-bar-right">
+            <div class="res-badge treasure" title="Bonus Harta Karun ke Stat Kucing & Uang">
+              ${pxIcon('crown', 18)}
+              <div>
+                <span class="res-lbl">HARTA (+${Math.round((treasure.catStatMult - 1) * 100)}%)</span>
+                <span class="res-val">${treasure.totalPoints}/${treasure.maxPoints}</span>
+              </div>
+            </div>
+            <button class="px-btn dark sm" id="btn-hub-bgm" title="Toggle Musik">
+              ${pxIcon(this.save.settings.bgmEnabled ? 'musicOn' : 'musicOff', 15)}
+            </button>
+            <button class="px-btn dark sm" id="btn-hub-sfx" title="Toggle Efek Suara">
+              ${pxIcon(this.save.settings.sfxEnabled ? 'sfxOn' : 'sfxOff', 15)}
+            </button>
           </div>
         </div>
 
         <div class="nav-tabs">
-          <button class="nav-tab ${this.hubTab === 'map' ? 'active' : ''}" data-tab="map">🗺 PETA (${this.save.clearedStages.length}/10)</button>
-          <button class="nav-tab ${this.hubTab === 'deck' ? 'active' : ''}" data-tab="deck">⚔ FORMASI (${this.save.deck.length}/10)</button>
-          <button class="nav-tab ${this.hubTab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">⬆ UPGRADE</button>
-          <button class="nav-tab ${this.hubTab === 'gacha' ? 'active' : ''}" data-tab="gacha">🎲 GACHA</button>
+          <button class="nav-tab ${this.hubTab === 'map' ? 'active' : ''}" data-tab="map">
+            ${pxIcon('map', 16)} <span>Peta</span> <span class="tab-count">${this.save.clearedStages.length}/10</span>
+          </button>
+          <button class="nav-tab ${this.hubTab === 'deck' ? 'active' : ''}" data-tab="deck">
+            ${pxIcon('sword', 16)} <span>Formasi</span> <span class="tab-count">${this.save.deck.length}/10</span>
+          </button>
+          <button class="nav-tab ${this.hubTab === 'upgrade' ? 'active' : ''}" data-tab="upgrade">
+            ${pxIcon('upgrade', 16)} <span>Upgrade</span>
+          </button>
+          <button class="nav-tab ${this.hubTab === 'gacha' ? 'active' : ''}" data-tab="gacha">
+            ${pxIcon('gacha', 16)} <span>Gacha</span>
+          </button>
         </div>
 
         <div class="main-content" id="hub-content"></div>
@@ -252,6 +418,7 @@ export class PertarunganKucingApp {
       btn.addEventListener('click', () => {
         audio.playClick();
         this.hubTab = btn.dataset.tab as HubTab;
+        this.gachaJustRolled = false;
         this.renderHubScreen();
       });
     });
@@ -263,11 +430,11 @@ export class PertarunganKucingApp {
     else this.renderGachaTab(content);
   }
 
-  private renderTreasureBadge(grade: TreasureGrade): string {
-    if (grade === 3) return `<span class="treasure-badge treasure-3">★ EMAS</span>`;
-    if (grade === 2) return `<span class="treasure-badge treasure-2">★ PERAK</span>`;
-    if (grade === 1) return `<span class="treasure-badge treasure-1">★ PERUNGGU</span>`;
-    return `<span style="font-size:10px;color:#787091;">Belum ada harta</span>`;
+  private renderTreasurePill(grade: TreasureGrade): string {
+    if (grade === 3) return `<span class="treasure-pill treasure-3">${pxIcon('crown', 12)} EMAS</span>`;
+    if (grade === 2) return `<span class="treasure-pill treasure-2">${pxIcon('crown', 12)} PERAK</span>`;
+    if (grade === 1) return `<span class="treasure-pill treasure-1">${pxIcon('crown', 12)} PERUNGGU</span>`;
+    return `<span class="treasure-pill treasure-0">BELUM ADA</span>`;
   }
 
   // -------------------- MAP TAB --------------------
@@ -275,20 +442,36 @@ export class PertarunganKucingApp {
     const selectedStage = STAGE_MAP[this.selectedStageId] ?? STAGES[0];
     const selectedCleared = this.save.clearedStages.includes(selectedStage.id);
     const selectedTreasure = this.save.treasures[selectedStage.id] ?? 0;
+    const frontierId = this.getHighestUnlockedStageId();
 
-    const nodesHtml = STAGES.map((st) => {
+    const cardsHtml = STAGES.map((st) => {
       const unlocked = this.isStageUnlocked(st.id);
       const cleared = this.save.clearedStages.includes(st.id);
       const tGrade = this.save.treasures[st.id] ?? 0;
       const isSelected = st.id === selectedStage.id;
+      const isFrontier = st.id === frontierId && !cleared;
+
       return `
-        <button class="stage-node ${isSelected ? 'selected' : ''} ${!unlocked ? 'locked' : ''} ${st.bossId ? 'boss' : ''}" data-stage="${st.id}" ${!unlocked ? 'disabled' : ''}>
-          <div class="stage-num">
-            <span>STAGE ${st.id}${st.bossId ? ' • BOS' : ''}</span>
-            <span>${cleared ? '✓' : unlocked ? '●' : '🔒'}</span>
+        <button
+          class="stage-card ${isSelected ? 'selected' : ''} ${!unlocked ? 'locked' : ''} ${st.bossId ? 'boss' : ''} ${isFrontier ? 'frontier' : ''}"
+          data-stage="${st.id}"
+          ${!unlocked ? 'disabled' : ''}
+        >
+          <div class="stage-card-top">
+            <span class="stage-num-pill">
+              <span class="stage-biome-dot" style="background:${BIOME_DOT_COLOR[st.biome]};"></span>
+              <span>STAGE ${st.id}</span>
+              ${st.bossId ? pxIcon('skull', 12) : ''}
+            </span>
+            <span>
+              ${!unlocked ? pxIcon('lock', 14) : cleared ? `<span style="color:var(--green);font-weight:700;">CLEAR</span>` : `<span style="color:var(--cyan);font-weight:700;">BARU!</span>`}
+            </span>
           </div>
-          <div class="stage-title">${st.name}</div>
-          <div>${tGrade > 0 ? this.renderTreasureBadge(tGrade) : `<span style="font-size:10px;color:#9f97b8;">HP Markas: ${st.enemyBaseHp}</span>`}</div>
+          <div class="stage-name">${st.name}</div>
+          <div class="stage-card-foot">
+            <span>HP ${st.enemyBaseHp.toLocaleString('id-ID')}</span>
+            ${tGrade > 0 ? this.renderTreasurePill(tGrade) : `<span>+${st.xpReward} XP</span>`}
+          </div>
         </button>
       `;
     }).join('');
@@ -297,12 +480,15 @@ export class PertarunganKucingApp {
       .map((eid) => {
         const e = ENEMY_MAP[eid];
         if (!e) return '';
+        const traitPills = e.traits
+          .map((t) => `<span class="trait-pill trait-${t}">${t.toUpperCase()}</span>`)
+          .join('');
         return `
           <div class="enemy-chip">
             <img class="pixel-art" src="${getSpriteDataUrl(e.spriteKey)}" alt="${e.name}" />
-            <div>
-              <div style="font-weight:900;color:${e.isBoss ? '#ff6b81' : '#f8f5ef'};">${e.name}</div>
-              <div style="font-size:9px;color:#b5aec9;">${e.traits.join(', ').toUpperCase()}</div>
+            <div style="min-width:0;">
+              <div style="font-size:11px;font-weight:700;color:${e.isBoss ? '#ff7a88' : '#fff'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${e.name}</div>
+              <div style="margin-top:2px;">${traitPills}</div>
             </div>
           </div>
         `;
@@ -315,45 +501,71 @@ export class PertarunganKucingApp {
 
     container.innerHTML = `
       <div class="map-layout">
-        <div class="stage-list">${nodesHtml}</div>
-        <div class="px-panel stage-detail">
-          <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="px-panel map-board">
+          <div class="map-board-header">
+            <h3 class="section-heading">PETA EKSPEDISI NUSANTARA</h3>
+            <span style="font-size:11px;color:var(--text-soft);">${this.save.clearedStages.length} / ${STAGES.length} Wil. Dikuasai</span>
+          </div>
+          <div class="stage-journey-grid">${cardsHtml}</div>
+        </div>
+
+        <div class="px-panel stage-intel">
+          <div class="stage-banner" style="background:${BIOME_GRADIENTS[selectedStage.biome]};">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <span style="font-size:11px;color:var(--accent-cyan);font-weight:900;">STAGE ${selectedStage.id} / ${STAGES.length}</span>
-              ${this.renderTreasureBadge(selectedTreasure)}
+              <span class="stage-num-pill">BAB ${selectedStage.id} / ${STAGES.length}${selectedStage.bossId ? ' • BOS' : ''}</span>
+              ${this.renderTreasurePill(selectedTreasure)}
             </div>
-            <h2 style="margin:0;font-size:20px;color:var(--accent-gold);">${selectedStage.name}</h2>
-            <div style="font-size:12px;color:var(--text-muted);">${selectedStage.subtitle}</div>
+            <div class="stage-banner-title">${selectedStage.name}</div>
+            <div class="stage-banner-sub">${selectedStage.subtitle}</div>
+          </div>
 
-            <div style="font-size:11px;margin-top:4px;font-weight:900;color:#fff;">MUSUH DI STAGE INI:</div>
-            <div class="enemy-preview-row">${enemyChips}</div>
+          <div class="stage-intel-body">
+            <div>
+              <div style="font-size:10px;color:var(--text-dim);margin-bottom:6px;font-weight:700;">INTEL PASUKAN MUSUH:</div>
+              <div class="enemy-roster">${enemyChips}</div>
+            </div>
 
-            <div class="reward-box" style="text-align:left;font-size:12px;">
-              <div><strong>HP Markas Musuh:</strong> ${selectedStage.enemyBaseHp.toLocaleString('id-ID')}</div>
-              <div><strong>Hadiah XP:</strong> +${selectedStage.xpReward.toLocaleString('id-ID')} XP ${!selectedCleared ? '(Bonus 1.5x Clear Pertama!)' : ''}</div>
-              <div><strong>Hadiah Ikan Asin:</strong> +${!selectedCleared ? selectedStage.firstClearFish : 15} Ikan Asin</div>
+            <div class="intel-rewards">
+              <div class="intel-reward-row">
+                <span style="color:var(--text-soft);">HP Markas Musuh</span>
+                <strong style="color:#ff7a88;">${selectedStage.enemyBaseHp.toLocaleString('id-ID')}</strong>
+              </div>
+              <div class="intel-reward-row">
+                <span style="color:var(--text-soft);">Hadiah XP</span>
+                <strong style="color:var(--cyan);">+${selectedStage.xpReward.toLocaleString('id-ID')}${!selectedCleared ? ' (1.5x!)' : ''}</strong>
+              </div>
+              <div class="intel-reward-row">
+                <span style="color:var(--text-soft);">Hadiah Ikan Asin</span>
+                <strong style="color:var(--gold);">+${!selectedCleared ? selectedStage.firstClearFish : 15}</strong>
+              </div>
               ${
                 unlockUnit
-                  ? `<div style="color:var(--accent-green);"><strong>Hadiah Unit Baru:</strong> ${unlockUnit.normal.name} ${this.save.unlockedUnits.includes(unlockUnit.id) ? '(Sudah Terbuka)' : '(Clear Pertama!)'}</div>`
+                  ? `
+                    <div class="intel-reward-row" style="padding-top:5px;border-top:2px dashed #2e264a;">
+                      <span style="color:var(--green);">Unit Baru</span>
+                      <strong style="color:var(--green);">${unlockUnit.normal.name}${this.save.unlockedUnits.includes(unlockUnit.id) ? ' (OK)' : ''}</strong>
+                    </div>
+                  `
                   : ''
               }
             </div>
-          </div>
 
-          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
-            <button class="px-btn green" id="btn-launch-battle" style="width:100%;font-size:15px;padding:12px;">
-              ⚔ SERBU ${selectedStage.name.toUpperCase()}!
-            </button>
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);">
-              <span>Formasi Aktif: ${this.save.deck.length} Kucing</span>
-              <button class="px-btn red sm" id="btn-reset-save">Reset Save</button>
+            <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px;">
+              <button class="px-btn green lg" id="btn-launch-battle" style="width:100%;">
+                ${pxIcon('sword', 18)}
+                <span>SERBU STAGE ${selectedStage.id}!</span>
+              </button>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--text-dim);">
+                <span>Formasi siap: <strong style="color:var(--gold);">${this.save.deck.length} Kucing</strong></span>
+                <button class="px-btn red sm" id="btn-reset-save">Reset Save</button>
+              </div>
             </div>
           </div>
         </div>
       </div>
     `;
 
-    container.querySelectorAll<HTMLButtonElement>('.stage-node').forEach((btn) => {
+    container.querySelectorAll<HTMLButtonElement>('.stage-card').forEach((btn) => {
       btn.addEventListener('click', () => {
         audio.playClick();
         this.selectedStageId = Number(btn.dataset.stage);
@@ -372,6 +584,7 @@ export class PertarunganKucingApp {
         this.save = resetSave();
         this.selectedStageId = 1;
         this.lastGachaResults = [];
+        this.showToast('Data permainan berhasil direset');
         this.renderHubScreen();
       }
     });
@@ -382,7 +595,7 @@ export class PertarunganKucingApp {
     const slotsHtml = Array.from({ length: 10 }, (_, idx) => {
       const unitId = this.save.deck[idx];
       if (!unitId) {
-        return `<div class="deck-slot">SLOT ${idx + 1}<br/><span style="color:#6d648c;">Kosong</span></div>`;
+        return `<div class="deck-slot"><span class="deck-slot-num">${idx + 1}</span><span>KOSONG</span></div>`;
       }
       const def = CAT_UNIT_MAP[unitId];
       const lv = this.save.unitLevels[unitId] ?? 1;
@@ -390,9 +603,10 @@ export class PertarunganKucingApp {
       const stats = getUnitStatsAtLevel(def, lv, useEvo);
       return `
         <button class="deck-slot filled" data-unequip="${unitId}" title="Klik untuk lepas dari formasi">
+          <span class="deck-slot-num">${idx + 1}</span>
           <img class="pixel-art" src="${getSpriteDataUrl(stats.spriteKey)}" alt="${stats.name}" />
-          <div style="font-weight:900;line-height:1.1;">${stats.name}</div>
-          <div style="color:var(--accent-gold);">Rp${def.cost}</div>
+          <div style="font-size:9px;font-weight:700;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${stats.name}</div>
+          <div class="deck-slot-cost">Rp${def.cost}</div>
         </button>
       `;
     }).join('');
@@ -404,63 +618,88 @@ export class PertarunganKucingApp {
       const canEvo = lv >= 10;
       const useEvo = this.save.useEvolvedForm[u.id] ?? canEvo;
       const stats = getUnitStatsAtLevel(u, lv, useEvo);
-      const rarityClass =
+
+      const rarityShort =
         u.rarity === 'Uber Langka'
-          ? 'rarity-Uber'
+          ? 'Uber'
           : u.rarity === 'Super Langka'
-            ? 'rarity-Super'
+            ? 'Super'
             : u.rarity === 'Langka'
-              ? 'rarity-Langka'
-              : 'rarity-Dasar';
+              ? 'Langka'
+              : 'Dasar';
+
+      const hpPct = Math.min(100, Math.round((stats.hp / 2600) * 100));
+      const atkPct = Math.min(100, Math.round((stats.atk / 520) * 100));
+      const rngPct = Math.min(100, Math.round((stats.range / 290) * 100));
+      const spdPct = Math.min(100, Math.round((stats.speed / 160) * 100));
 
       const unlockHint =
         u.unlockSource === 'stage'
-          ? `Buka di Stage ${u.unlockStageId}`
+          ? `Selesaikan Stage ${u.unlockStageId}`
           : u.unlockSource === 'gacha'
             ? 'Buka lewat Gacha Ikan Asin'
             : 'Unit Awal';
 
       return `
-        <div class="unit-card ${unlocked ? '' : 'locked'}">
+        <div class="unit-card rarity-border-${rarityShort} ${unlocked ? '' : 'locked'}">
           <div class="unit-card-head">
             <div class="unit-avatar">
               <img class="pixel-art" src="${getSpriteDataUrl(stats.spriteKey)}" alt="${stats.name}" />
+              ${stats.isEvolved ? `<span class="evo-star">EVO</span>` : ''}
             </div>
             <div style="flex:1;min-width:0;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-                <span class="rarity-tag ${rarityClass}">${u.rarity}</span>
-                ${unlocked ? `<span style="font-size:11px;font-weight:900;color:var(--accent-cyan);">LV.${lv}</span>` : `<span style="font-size:10px;color:#ff8585;">🔒 TERKUNCI</span>`}
+                <span class="rarity-tag rarity-${rarityShort}">${u.rarity}</span>
+                ${
+                  unlocked
+                    ? `<span style="font-size:11px;font-weight:700;color:var(--cyan);">LV.${lv}</span>`
+                    : `<span style="display:inline-flex;align-items:center;gap:3px;font-size:10px;color:#ff8585;">${pxIcon('lock', 12)} KUNCI</span>`
+                }
               </div>
-              <div style="font-size:13px;font-weight:900;margin-top:3px;">${stats.name}</div>
-              <div style="font-size:10px;color:var(--text-muted);">${stats.title}</div>
+              <div style="font-size:13px;font-weight:700;margin-top:3px;color:#fff;">${stats.name}</div>
+              <div style="font-size:10px;color:var(--text-soft);">${u.areaAttack ? 'Serangan AREA' : 'Target Tunggal'} • Rp${u.cost}</div>
             </div>
           </div>
 
-          <div class="stat-mini-grid">
-            <div>HP: <strong>${stats.hp}</strong></div>
-            <div>ATK: <strong>${stats.atk}</strong></div>
-            <div>BIAYA: <strong style="color:var(--accent-gold);">Rp${u.cost}</strong></div>
-            <div>TIPE: <strong>${u.areaAttack ? 'AREA' : 'TUNGGAL'}</strong></div>
+          <div class="stat-bars">
+            <div class="stat-row">
+              <div class="stat-row-lbl"><span>HP</span><strong>${stats.hp}</strong></div>
+              <div class="stat-track"><div class="stat-fill hp" style="width:${hpPct}%;"></div></div>
+            </div>
+            <div class="stat-row">
+              <div class="stat-row-lbl"><span>ATK</span><strong>${stats.atk}</strong></div>
+              <div class="stat-track"><div class="stat-fill atk" style="width:${atkPct}%;"></div></div>
+            </div>
+            <div class="stat-row">
+              <div class="stat-row-lbl"><span>JARAK</span><strong>${stats.range}</strong></div>
+              <div class="stat-track"><div class="stat-fill rng" style="width:${rngPct}%;"></div></div>
+            </div>
+            <div class="stat-row">
+              <div class="stat-row-lbl"><span>CEPAT</span><strong>${stats.speed}</strong></div>
+              <div class="stat-track"><div class="stat-fill spd" style="width:${spdPct}%;"></div></div>
+            </div>
           </div>
 
-          <div>
-            ${u.abilities.map((a) => `<span class="ability-tag">${a.label}</span>`).join('')}
-          </div>
+          ${
+            u.abilities.length > 0
+              ? `<div class="ability-list">${u.abilities.map((a) => `<span class="ability-tag">${a.label}</span>`).join('')}</div>`
+              : ''
+          }
 
           <div style="display:flex;gap:6px;margin-top:auto;">
             ${
               unlocked
                 ? `
                   <button class="px-btn ${inDeck ? 'red' : 'green'} sm" style="flex:1;" data-toggle-deck="${u.id}">
-                    ${inDeck ? 'LEPAS' : '+ MASUKKAN'}
+                    ${inDeck ? 'LEPAS DARI TIM' : '+ MASUKKAN TIM'}
                   </button>
                   ${
                     canEvo
-                      ? `<button class="px-btn purple sm" data-toggle-evo="${u.id}">${useEvo ? 'EVOLUSI ★' : 'NORMAL'}</button>`
+                      ? `<button class="px-btn purple sm" data-toggle-evo="${u.id}">${useEvo ? 'WUJUD EVO' : 'NORMAL'}</button>`
                       : ''
                   }
                 `
-                : `<div style="font-size:11px;color:var(--accent-gold);">${unlockHint}</div>`
+                : `<div style="font-size:10px;color:var(--gold);padding:4px 0;">${unlockHint}</div>`
             }
           </div>
         </div>
@@ -468,10 +707,10 @@ export class PertarunganKucingApp {
     }).join('');
 
     container.innerHTML = `
-      <div class="px-panel" style="padding:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <strong style="font-size:13px;color:var(--accent-gold);">FORMASI TEMPUR AKTIF (${this.save.deck.length}/10)</strong>
-          <span style="font-size:11px;color:var(--text-muted);">Klik slot untuk melepas</span>
+      <div class="px-panel deck-tray">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h3 class="section-heading">FORMASI TEMPUR (${this.save.deck.length}/10 SLOT)</h3>
+          <span style="font-size:10px;color:var(--text-soft);">Ketuk slot di atas untuk melepas unit</span>
         </div>
         <div class="deck-strip">${slotsHtml}</div>
       </div>
@@ -482,7 +721,10 @@ export class PertarunganKucingApp {
     container.querySelectorAll<HTMLButtonElement>('[data-unequip]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.unequip!;
-        if (this.save.deck.length <= 1) return;
+        if (this.save.deck.length <= 1) {
+          this.showToast('Minimal harus ada 1 kucing di formasi!');
+          return;
+        }
         audio.playClick();
         this.save.deck = this.save.deck.filter((x) => x !== id);
         writeSave(this.save);
@@ -495,11 +737,18 @@ export class PertarunganKucingApp {
         const id = btn.dataset.toggleDeck!;
         audio.playClick();
         if (this.save.deck.includes(id)) {
-          if (this.save.deck.length <= 1) return;
+          if (this.save.deck.length <= 1) {
+            this.showToast('Minimal harus ada 1 kucing di formasi!');
+            return;
+          }
           this.save.deck = this.save.deck.filter((x) => x !== id);
         } else {
-          if (this.save.deck.length >= 10) return;
+          if (this.save.deck.length >= 10) {
+            this.showToast('Formasi penuh (maksimal 10 kucing)!');
+            return;
+          }
           this.save.deck.push(id);
+          this.showToast(`${CAT_UNIT_MAP[id].normal.name} masuk formasi!`);
         }
         writeSave(this.save);
         this.renderHubScreen();
@@ -521,9 +770,13 @@ export class PertarunganKucingApp {
   // -------------------- UPGRADE TAB --------------------
   private renderUpgradeTab(container: HTMLElement) {
     const subTabs = `
-      <div style="display:flex;gap:8px;">
-        <button class="px-btn ${this.upgradeSubTab === 'units' ? 'orange' : 'dark'} sm" id="sub-units">UNIT KUCING (EVOLUSI DI LV.10)</button>
-        <button class="px-btn ${this.upgradeSubTab === 'base' ? 'orange' : 'dark'} sm" id="sub-base">MARKAS & EKONOMI</button>
+      <div class="subtab-bar">
+        <button class="px-btn ${this.upgradeSubTab === 'units' ? 'orange' : 'dark'} sm" id="sub-units">
+          ${pxIcon('sword', 14)} <span>UNIT KUCING (EVOLUSI LV.10)</span>
+        </button>
+        <button class="px-btn ${this.upgradeSubTab === 'base' ? 'orange' : 'dark'} sm" id="sub-base">
+          ${pxIcon('cannon', 14)} <span>MARKAS & EKONOMI</span>
+        </button>
       </div>
     `;
 
@@ -539,30 +792,45 @@ export class PertarunganKucingApp {
           const useEvo = this.save.useEvolvedForm[u.id] ?? lv >= 10;
           const stats = getUnitStatsAtLevel(u, lv, useEvo);
           const nextStats = getUnitStatsAtLevel(u, Math.min(20, lv + 1), lv + 1 >= 10);
+          const lvPct = Math.round((lv / 20) * 100);
 
           return `
             <div class="unit-card">
               <div class="unit-card-head">
                 <div class="unit-avatar">
                   <img class="pixel-art" src="${getSpriteDataUrl(stats.spriteKey)}" alt="${stats.name}" />
+                  ${lv >= 10 ? `<span class="evo-star">EVO</span>` : ''}
                 </div>
-                <div style="flex:1;">
-                  <div style="font-weight:900;font-size:13px;">${stats.name}</div>
-                  <div style="font-size:11px;color:var(--accent-cyan);font-weight:900;">LEVEL ${lv} / 20 ${lv >= 10 ? '★ EVOLUSI' : ''}</div>
-                  <div style="font-size:10px;color:var(--text-muted);margin-top:2px;">${stats.desc}</div>
+                <div style="flex:1;min-width:0;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong style="font-size:13px;color:#fff;">${stats.name}</strong>
+                    <span style="font-size:11px;color:var(--cyan);font-weight:700;">LV.${lv}/20</span>
+                  </div>
+                  <div class="stat-track" style="margin:4px 0;"><div class="stat-fill rng" style="width:${lvPct}%;"></div></div>
+                  <div style="font-size:10px;color:var(--text-soft);">${stats.desc}</div>
                 </div>
               </div>
-              <div class="stat-mini-grid">
-                <div>HP: <strong>${stats.hp}</strong>${!maxed ? ` → <span style="color:var(--accent-green);">${nextStats.hp}</span>` : ''}</div>
-                <div>ATK: <strong>${stats.atk}</strong>${!maxed ? ` → <span style="color:var(--accent-green);">${nextStats.atk}</span>` : ''}</div>
+
+              <div class="intel-rewards" style="padding:7px 9px;">
+                <div class="intel-reward-row">
+                  <span>HP</span>
+                  <strong>${stats.hp}${!maxed ? ` → <span style="color:var(--green);">${nextStats.hp}</span>` : ''}</strong>
+                </div>
+                <div class="intel-reward-row">
+                  <span>ATK</span>
+                  <strong>${stats.atk}${!maxed ? ` → <span style="color:var(--green);">${nextStats.atk}</span>` : ''}</strong>
+                </div>
               </div>
+
               ${
                 lv === 9
-                  ? `<div style="font-size:10px;color:var(--accent-gold);font-weight:900;">⚡ Level berikutnya EVOLUSI jadi ${u.evolved.name}!</div>`
+                  ? `<div style="font-size:10px;color:var(--gold);font-weight:700;text-align:center;">UPGRADE BERIKUTNYA EVOLUSI JADI ${u.evolved.name.toUpperCase()}!</div>`
                   : ''
               }
-              <button class="px-btn ${canAfford ? 'cyan' : 'dark'} sm" data-upgrade-unit="${u.id}" ${!canAfford ? 'disabled' : ''}>
-                ${maxed ? 'LEVEL MAKSIMAL' : `UPGRADE (${cost.toLocaleString('id-ID')} XP)`}
+
+              <button class="px-btn ${canAfford ? 'cyan' : 'dark'} sm" style="margin-top:auto;" data-upgrade-unit="${u.id}" ${!canAfford ? 'disabled' : ''}>
+                ${pxIcon('xp', 14)}
+                <span>${maxed ? 'LEVEL MAKSIMAL' : `UPGRADE • ${cost.toLocaleString('id-ID')} XP`}</span>
               </button>
             </div>
           `;
@@ -574,15 +842,29 @@ export class PertarunganKucingApp {
         const maxed = lv >= meta.maxLevel;
         const cost = getBaseUpgradeCost(lv);
         const canAfford = !maxed && this.save.xp >= cost;
+        const pct = Math.round((lv / meta.maxLevel) * 100);
+        const iconKey =
+          meta.key === 'walletLevel' || meta.key === 'incomeLevel'
+            ? 'coin'
+            : meta.key === 'baseHpLevel'
+              ? 'home'
+              : 'cannon';
         return `
           <div class="unit-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong style="font-size:14px;color:var(--accent-gold);">${meta.name}</strong>
-              <span style="font-size:12px;color:var(--accent-cyan);font-weight:900;">LV.${lv}/${meta.maxLevel}</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <div class="unit-avatar" style="width:48px;height:48px;">${pxIcon(iconKey, 28)}</div>
+              <div style="flex:1;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="font-size:13px;color:var(--gold);">${meta.name}</strong>
+                  <span style="font-size:11px;color:var(--cyan);font-weight:700;">LV.${lv}/${meta.maxLevel}</span>
+                </div>
+                <div class="stat-track" style="margin-top:5px;"><div class="stat-fill hp" style="width:${pct}%;"></div></div>
+              </div>
             </div>
-            <div style="font-size:11px;color:var(--text-muted);">${meta.desc}</div>
-            <button class="px-btn ${canAfford ? 'green' : 'dark'} sm" data-upgrade-base="${meta.key}" ${!canAfford ? 'disabled' : ''}>
-              ${maxed ? 'MAKSIMAL' : `UPGRADE (${cost.toLocaleString('id-ID')} XP)`}
+            <div style="font-size:11px;color:var(--text-soft);">${meta.desc}</div>
+            <button class="px-btn ${canAfford ? 'green' : 'dark'} sm" style="margin-top:auto;" data-upgrade-base="${meta.key}" ${!canAfford ? 'disabled' : ''}>
+              ${pxIcon('xp', 14)}
+              <span>${maxed ? 'MAKSIMAL' : `UPGRADE • ${cost.toLocaleString('id-ID')} XP`}</span>
             </button>
           </div>
         `;
@@ -615,6 +897,7 @@ export class PertarunganKucingApp {
         this.save.unitLevels[id] = lv + 1;
         if (lv + 1 === 10) {
           this.save.useEvolvedForm[id] = true;
+          this.showToast(`EVOLUSI! ${def.evolved.name} terbuka!`);
         }
         audio.playUpgrade();
         writeSave(this.save);
@@ -646,20 +929,24 @@ export class PertarunganKucingApp {
     const resultsHtml =
       this.lastGachaResults.length > 0
         ? `
-          <div class="px-panel" style="padding:12px;">
-            <strong style="font-size:13px;color:var(--accent-gold);">HASIL GACHA TERAKHIR:</strong>
-            <div class="gacha-results-grid" style="margin-top:8px;">
+          <div class="px-panel" style="padding:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <h3 class="section-heading">HASIL KAPSUL GACHA</h3>
+              <button class="px-btn dark sm" id="btn-show-pool">Lihat Daftar Unit</button>
+            </div>
+            <div class="gacha-results-grid">
               ${this.lastGachaResults
                 .map((res) => {
                   const u = CAT_UNIT_MAP[res.unitId];
                   const isUber = u.rarity === 'Uber Langka';
+                  const isSuper = u.rarity === 'Super Langka';
                   return `
-                    <div class="gacha-pull-card ${isUber ? 'uber' : ''}">
-                      <span class="rarity-tag ${isUber ? 'rarity-Uber' : u.rarity === 'Super Langka' ? 'rarity-Super' : 'rarity-Langka'}">${u.rarity}</span>
-                      <img class="pixel-art" style="width:52px;height:52px;object-fit:contain;" src="${getSpriteDataUrl(u.normal.spriteKey)}" alt="${u.normal.name}" />
-                      <div style="font-size:12px;font-weight:900;">${u.normal.name}</div>
-                      <div style="font-size:10px;color:${res.isNew ? 'var(--accent-green)' : 'var(--accent-cyan)'};font-weight:900;">
-                        ${res.isNew ? '★ UNIT BARU!' : res.bonusXp > 0 ? `+${res.bonusXp} XP` : `DUPLIKAT → LV.${res.newLevel}!`}
+                    <div class="gacha-pull-card ${isUber ? 'uber' : isSuper ? 'super' : ''}">
+                      <span class="rarity-tag ${isUber ? 'rarity-Uber' : isSuper ? 'rarity-Super' : 'rarity-Langka'}">${u.rarity}</span>
+                      <img class="pixel-art" style="width:56px;height:56px;object-fit:contain;" src="${getSpriteDataUrl(u.normal.spriteKey)}" alt="${u.normal.name}" />
+                      <div style="font-size:12px;font-weight:700;color:#fff;">${u.normal.name}</div>
+                      <div style="font-size:10px;color:${res.isNew ? 'var(--green)' : 'var(--cyan)'};font-weight:700;">
+                        ${res.isNew ? 'UNIT BARU!' : res.bonusXp > 0 ? `+${res.bonusXp} XP` : `DUPLIKAT -> LV.${res.newLevel}`}
                       </div>
                     </div>
                   `;
@@ -669,18 +956,20 @@ export class PertarunganKucingApp {
           </div>
         `
         : `
-          <div class="px-panel" style="padding:12px;">
-            <strong style="font-size:13px;color:var(--accent-gold);">DAFTAR KUCING GACHA:</strong>
-            <div class="gacha-results-grid" style="margin-top:8px;">
+          <div class="px-panel" style="padding:14px;">
+            <h3 class="section-heading">HADIAH KAPSUL NUSANTARA</h3>
+            <div class="gacha-results-grid">
               ${gachaPool
                 .map((u) => {
                   const owned = this.save.unlockedUnits.includes(u.id);
+                  const isUber = u.rarity === 'Uber Langka';
+                  const isSuper = u.rarity === 'Super Langka';
                   return `
-                    <div class="gacha-pull-card ${u.rarity === 'Uber Langka' ? 'uber' : ''}">
-                      <span class="rarity-tag ${u.rarity === 'Uber Langka' ? 'rarity-Uber' : u.rarity === 'Super Langka' ? 'rarity-Super' : 'rarity-Langka'}">${u.rarity}</span>
-                      <img class="pixel-art" style="width:46px;height:46px;object-fit:contain;" src="${getSpriteDataUrl(u.normal.spriteKey)}" alt="${u.normal.name}" />
-                      <div style="font-size:11px;font-weight:900;">${u.normal.name}</div>
-                      <div style="font-size:10px;color:${owned ? 'var(--accent-green)' : 'var(--text-muted)'};">${owned ? '✓ Dimiliki' : 'Belum punya'}</div>
+                    <div class="gacha-pull-card ${isUber ? 'uber' : isSuper ? 'super' : ''}">
+                      <span class="rarity-tag ${isUber ? 'rarity-Uber' : isSuper ? 'rarity-Super' : 'rarity-Langka'}">${u.rarity}</span>
+                      <img class="pixel-art" style="width:50px;height:50px;object-fit:contain;" src="${getSpriteDataUrl(u.normal.spriteKey)}" alt="${u.normal.name}" />
+                      <div style="font-size:11px;font-weight:700;color:#fff;">${u.normal.name}</div>
+                      <div style="font-size:10px;color:${owned ? 'var(--green)' : 'var(--text-dim)'};">${owned ? 'DIMILIKI' : 'BELUM PUNYA'}</div>
                     </div>
                   `;
                 })
@@ -691,27 +980,45 @@ export class PertarunganKucingApp {
 
     container.innerHTML = `
       <div class="gacha-stage">
-        <div class="px-panel gacha-machine">
-          <div style="font-size:11px;color:var(--accent-cyan);font-weight:900;">MESIN KAPSUL NUSANTARA</div>
-          <div class="capsule-icon"></div>
-          <div style="font-size:12px;color:var(--text-muted);">
-            Peluang: <strong style="color:var(--accent-gold);">Uber 9%</strong> • <strong style="color:#c084fc;">Super 29%</strong> • <strong>Langka 62%</strong>
+        <div class="px-panel gacha-machine-panel">
+          <h3 class="section-heading">KAPSUL IKAN ASIN</h3>
+
+          <div class="gachapon-cabinet ${this.gachaJustRolled ? 'shake' : ''}">
+            <div class="gacha-dome">
+              <div class="mini-cap c1"></div>
+              <div class="mini-cap c2"></div>
+              <div class="mini-cap c3"></div>
+              <div class="mini-cap c4"></div>
+              <div class="mini-cap c2"></div>
+              <div class="mini-cap c1"></div>
+            </div>
+            <div class="gacha-base-box">
+              <div class="gacha-knob"></div>
+              <div class="gacha-chute"></div>
+            </div>
           </div>
+
+          <div class="rate-strip">
+            <span class="rarity-tag rarity-Uber">Uber 9%</span>
+            <span class="rarity-tag rarity-Super">Super 29%</span>
+            <span class="rarity-tag rarity-Langka">Langka 62%</span>
+          </div>
+
           <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
             ${
               this.save.tiketGacha > 0
-                ? `<button class="px-btn purple" id="btn-pull-ticket">🎟 PUTAR PAKAI 1 TIKET GACHA (${this.save.tiketGacha})</button>`
+                ? `<button class="px-btn purple" id="btn-pull-ticket">${pxIcon('ticket', 16)} <span>PUTAR 1x TIKET (${this.save.tiketGacha})</span></button>`
                 : ''
             }
             <button class="px-btn orange" id="btn-pull-1" ${this.save.ikanAsin < 150 ? 'disabled' : ''}>
-              🐟 PUTAR 1× (150 IKAN ASIN)
+              ${pxIcon('fish', 16)} <span>PUTAR 1x (150 IKAN)</span>
             </button>
             <button class="px-btn" id="btn-pull-5" ${this.save.ikanAsin < 650 ? 'disabled' : ''}>
-              ★ PUTAR 5× HEMAT (650 IKAN ASIN)
+              ${pxIcon('crown', 16)} <span>PUTAR 5x HEMAT (650)</span>
             </button>
           </div>
-          <div style="font-size:10px;color:var(--text-muted);">
-            Selesaikan Stage di Peta untuk dapat banyak Ikan Asin!
+          <div style="font-size:10px;color:var(--text-soft);">
+            Taklukkan Stage & Bos di Peta untuk dapat banyak Ikan Asin + Tiket Gacha!
           </div>
         </div>
         ${resultsHtml}
@@ -734,7 +1041,9 @@ export class PertarunganKucingApp {
         if (CAT_UNIT_MAP[res.unitId]?.rarity === 'Uber Langka') gotUber = true;
       }
       this.lastGachaResults = pulled;
+      this.gachaJustRolled = true;
       audio.playGachaRoll(gotUber);
+      if (gotUber) this.showToast('JACKPOT UBER LANGKA: MEONGZILLA!');
       writeSave(this.save);
       this.renderHubScreen();
     };
@@ -742,6 +1051,12 @@ export class PertarunganKucingApp {
     container.querySelector('#btn-pull-ticket')?.addEventListener('click', () => doPull(1, 0, true));
     container.querySelector('#btn-pull-1')?.addEventListener('click', () => doPull(1, 150));
     container.querySelector('#btn-pull-5')?.addEventListener('click', () => doPull(5, 650));
+    container.querySelector('#btn-show-pool')?.addEventListener('click', () => {
+      audio.playClick();
+      this.lastGachaResults = [];
+      this.gachaJustRolled = false;
+      this.renderHubScreen();
+    });
   }
 
   // ==================== BATTLE SCREEN ====================
@@ -767,8 +1082,9 @@ export class PertarunganKucingApp {
       const useEvo = this.save.useEvolvedForm[unitId] ?? lv >= 10;
       const stats = getUnitStatsAtLevel(def, lv, useEvo);
       return `
-        <button class="deploy-slot" data-deploy="${unitId}">
+        <button class="deploy-slot" data-deploy="${unitId}" title="${stats.name} (Rp${def.cost})">
           <div class="deploy-cd-mask" style="display:none;"></div>
+          <span class="deploy-keycap">${SLOT_KEYS[idx] ?? ''}</span>
           <img class="pixel-art" src="${getSpriteDataUrl(stats.spriteKey)}" alt="${stats.name}" />
           <div class="deploy-cost">Rp${def.cost}</div>
           <div class="deploy-cd-bar" style="width:0%;"></div>
@@ -783,15 +1099,19 @@ export class PertarunganKucingApp {
 
           <div class="battle-top-overlay">
             <div class="battle-top-left">
-              <button class="px-btn dark sm" id="btn-pause">⏸</button>
-              <button class="px-btn dark sm" id="btn-speed">1x</button>
-              <button class="px-btn dark sm" id="btn-cam-auto" title="Fokus Kamera Otomatis">◎</button>
-              <button class="px-btn dark sm" id="btn-battle-mute">${this.save.settings.bgmEnabled ? '♪' : '🔇'}</button>
+              <button class="hud-icon-btn" id="btn-pause" title="Jeda (Esc)">${pxIcon('pause', 14)}</button>
+              <button class="hud-icon-btn" id="btn-speed" title="Kecepatan 1x/2x">${pxIcon('speed', 14)} <span id="hud-speed-txt">1x</span></button>
+              <button class="hud-icon-btn" id="btn-cam-auto" title="Fokus Kamera Otomatis">${pxIcon('camera', 14)}</button>
+              <button class="hud-icon-btn" id="btn-battle-mute" title="Toggle Musik">${pxIcon(this.save.settings.bgmEnabled ? 'musicOn' : 'musicOff', 14)}</button>
             </div>
             <div class="battle-top-right">
               <div class="money-box">
-                <div class="money-val" id="hud-money">Rp 0 / 650</div>
-                <div class="money-sub" id="hud-sub">${stage.name} • Kucing: 0/32</div>
+                <div class="money-row">
+                  ${pxIcon('coin', 15)}
+                  <span class="money-val" id="hud-money">0/650</span>
+                </div>
+                <div class="money-bar-track"><div class="money-bar-fill" id="hud-money-fill" style="width:20%;"></div></div>
+                <div class="money-sub" id="hud-sub">${stage.name} • 0/32</div>
               </div>
             </div>
           </div>
@@ -800,19 +1120,19 @@ export class PertarunganKucingApp {
         </div>
 
         <div class="battle-hud">
-          <button class="worker-btn" id="btn-worker">
-            <span style="font-size:10px;">PEKERJA</span>
-            <span style="font-size:13px;" id="hud-worker-lv">LV.1</span>
-            <span style="font-size:10px;color:#ffd94a;" id="hud-worker-cost">Rp120</span>
+          <button class="worker-btn" id="btn-worker" title="Upgrade Kucing Pekerja (W)">
+            ${pxIcon('coin', 18)}
+            <span style="font-size:11px;line-height:1;" id="hud-worker-lv">LV.1</span>
+            <span style="font-size:10px;color:var(--gold);line-height:1;" id="hud-worker-cost">Rp120</span>
           </button>
 
           <div class="deploy-grid">${deployHtml}</div>
 
-          <button class="cannon-btn" id="btn-cannon">
+          <button class="cannon-btn" id="btn-cannon" title="Tembak Meriam Meong (Spasi)">
             <div class="cannon-fill" id="hud-cannon-fill" style="height:25%;"></div>
-            <span style="position:relative;font-size:10px;">MERIAM</span>
-            <span style="position:relative;font-size:12px;">MEONG</span>
-            <span style="position:relative;font-size:10px;" id="hud-cannon-pct">25%</span>
+            <span style="position:relative;">${pxIcon('cannon', 18)}</span>
+            <span style="position:relative;font-size:10px;line-height:1;">MERIAM</span>
+            <span style="position:relative;font-size:10px;line-height:1;" id="hud-cannon-pct">25%</span>
           </button>
         </div>
 
@@ -820,9 +1140,9 @@ export class PertarunganKucingApp {
       </div>
     `;
 
-    // Cache HUD refs
     this.hudRefs = {
       moneyVal: this.root.querySelector('#hud-money') as HTMLElement,
+      moneyFill: this.root.querySelector('#hud-money-fill') as HTMLElement,
       moneySub: this.root.querySelector('#hud-sub') as HTMLElement,
       workerBtn: this.root.querySelector('#btn-worker') as HTMLButtonElement,
       workerLvl: this.root.querySelector('#hud-worker-lv') as HTMLElement,
@@ -867,10 +1187,12 @@ export class PertarunganKucingApp {
       this.save.settings.bgmEnabled = !this.save.settings.bgmEnabled;
       audio.setSettings(this.save.settings.bgmEnabled, this.save.settings.sfxEnabled);
       writeSave(this.save);
-      (ev.currentTarget as HTMLElement).textContent = this.save.settings.bgmEnabled ? '♪' : '🔇';
+      (ev.currentTarget as HTMLElement).innerHTML = pxIcon(
+        this.save.settings.bgmEnabled ? 'musicOn' : 'musicOff',
+        14
+      );
     });
 
-    // Launch Battle Engine
     const canvas = this.root.querySelector('#battle-canvas') as HTMLCanvasElement;
     this.activeEngine = new BattleEngine(
       canvas,
@@ -885,10 +1207,14 @@ export class PertarunganKucingApp {
   private updateBattleHud(hud: HudSnapshot) {
     const stage = STAGE_MAP[this.activeStageId];
     if (this.hudRefs.moneyVal) {
-      this.hudRefs.moneyVal.textContent = `Rp ${hud.money} / ${hud.maxMoney}`;
+      this.hudRefs.moneyVal.textContent = `${hud.money}/${hud.maxMoney}`;
+    }
+    if (this.hudRefs.moneyFill) {
+      const pct = Math.min(100, Math.round((hud.money / Math.max(1, hud.maxMoney)) * 100));
+      this.hudRefs.moneyFill.style.width = `${pct}%`;
     }
     if (this.hudRefs.moneySub && stage) {
-      this.hudRefs.moneySub.textContent = `${stage.name} • Kucing: ${hud.catCount}/${hud.maxCats}`;
+      this.hudRefs.moneySub.textContent = `${stage.name} • Kucing ${hud.catCount}/${hud.maxCats}`;
     }
     if (this.hudRefs.workerBtn && this.hudRefs.workerLvl && this.hudRefs.workerCost) {
       this.hudRefs.workerLvl.textContent = hud.workerMaxed ? 'MAX' : `LV.${hud.workerLevel}`;
@@ -904,7 +1230,9 @@ export class PertarunganKucingApp {
       this.hudRefs.cannonBtn.classList.toggle('ready', pct >= 100);
     }
     if (this.hudRefs.speedBtn) {
-      this.hudRefs.speedBtn.textContent = `${hud.speedMultiplier}x`;
+      const spTxt = this.hudRefs.speedBtn.querySelector('#hud-speed-txt');
+      if (spTxt) spTxt.textContent = `${hud.speedMultiplier}x`;
+      this.hudRefs.speedBtn.classList.toggle('active', hud.speedMultiplier === 2);
     }
     if (this.hudRefs.bossBanner) {
       if (hud.bossAlertText) {
@@ -957,7 +1285,6 @@ export class PertarunganKucingApp {
           this.save.deck.push(result.unlockedUnitId);
         }
       }
-      // Bonus Gacha Ticket on Boss stage first clear!
       const st = STAGE_MAP[result.stageId];
       if (result.firstClear && st?.bossId) {
         this.save.tiketGacha += 1;
@@ -982,26 +1309,41 @@ export class PertarunganKucingApp {
 
       slot.innerHTML = `
         <div class="modal-backdrop">
-          <div class="px-panel modal-box">
+          <div class="px-panel modal-box ${r.victory ? '' : 'defeat-box'}">
             <h2 class="modal-title ${r.victory ? '' : 'defeat'}">
-              ${r.victory ? '★ MENANG MUTLAK! ★' : 'MARKAS HANCUR!'}
+              ${r.victory ? 'MENANG MUTLAK!' : 'MARKAS HANCUR!'}
             </h2>
-            <div style="font-size:12px;color:var(--text-muted);">
-              ${stage?.name ?? ''} • Waktu: ${r.durationSec}d • Musuh Tumbang: ${r.enemiesDefeated}
+            <div style="font-size:11px;color:var(--text-soft);">
+              ${stage?.name ?? ''} • ${r.durationSec} detik • ${r.enemiesDefeated} musuh tumbang
             </div>
             <div class="reward-box">
-              <div style="color:var(--accent-cyan);"><strong>+${r.xpEarned.toLocaleString('id-ID')} XP</strong></div>
-              ${r.ikanAsinEarned > 0 ? `<div style="color:var(--accent-gold);"><strong>+${r.ikanAsinEarned} Ikan Asin</strong> ${r.firstClear ? '(Bonus Clear Pertama!)' : ''}</div>` : ''}
-              ${bonusTicket ? `<div style="color:#ff9bb3;"><strong>+1 Tiket Gacha Bos!</strong></div>` : ''}
-              ${r.treasureDropped ? `<div>Harta Karun Didapat: ${this.renderTreasureBadge(r.treasureDropped)}</div>` : ''}
+              <div class="intel-reward-row">
+                <span>${pxIcon('xp', 15)} XP Didapat</span>
+                <strong style="color:var(--cyan);">+${r.xpEarned.toLocaleString('id-ID')} XP</strong>
+              </div>
+              ${
+                r.ikanAsinEarned > 0
+                  ? `<div class="intel-reward-row"><span>${pxIcon('fish', 15)} Ikan Asin</span><strong style="color:var(--gold);">+${r.ikanAsinEarned}${r.firstClear ? ' (1ST!)' : ''}</strong></div>`
+                  : ''
+              }
+              ${
+                bonusTicket
+                  ? `<div class="intel-reward-row"><span>${pxIcon('ticket', 15)} Bonus Bos</span><strong style="color:#ff9ec4;">+1 Tiket Gacha!</strong></div>`
+                  : ''
+              }
+              ${
+                r.treasureDropped
+                  ? `<div class="intel-reward-row"><span>${pxIcon('crown', 15)} Harta Karun</span>${this.renderTreasurePill(r.treasureDropped)}</div>`
+                  : ''
+              }
               ${
                 unlockedUnit
                   ? `
-                    <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:4px;padding-top:6px;border-top:2px solid #2a2440;">
-                      <img class="pixel-art" style="width:42px;height:42px;" src="${getSpriteDataUrl(unlockedUnit.normal.spriteKey)}" alt="${unlockedUnit.normal.name}" />
+                    <div class="unlock-spotlight">
+                      <img class="pixel-art" style="width:46px;height:46px;" src="${getSpriteDataUrl(unlockedUnit.normal.spriteKey)}" alt="${unlockedUnit.normal.name}" />
                       <div style="text-align:left;">
-                        <div style="font-size:10px;color:var(--accent-green);font-weight:900;">UNIT BARU TERBUKA!</div>
-                        <div style="font-weight:900;">${unlockedUnit.normal.name}</div>
+                        <div style="font-size:10px;color:var(--green);font-weight:700;">UNIT BARU TERBUKA!</div>
+                        <div style="font-size:13px;font-weight:700;color:#fff;">${unlockedUnit.normal.name}</div>
                       </div>
                     </div>
                   `
@@ -1011,10 +1353,10 @@ export class PertarunganKucingApp {
             <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
               ${
                 r.victory && nextStage
-                  ? `<button class="px-btn green" id="btn-next-stage">STAGE ${nextStage.id}: ${nextStage.name} ▶</button>`
-                  : `<button class="px-btn orange" id="btn-retry-stage">↻ COBA LAGI</button>`
+                  ? `<button class="px-btn green" id="btn-next-stage">${pxIcon('play', 14)} <span>STAGE ${nextStage.id}: ${nextStage.name}</span></button>`
+                  : `<button class="px-btn orange" id="btn-retry-stage">${pxIcon('sword', 14)} <span>COBA LAGI</span></button>`
               }
-              <button class="px-btn dark" id="btn-to-map">🗺 KEMBALI KE PETA</button>
+              <button class="px-btn dark" id="btn-to-map">${pxIcon('map', 14)} <span>PETA</span></button>
             </div>
           </div>
         </div>
@@ -1043,13 +1385,13 @@ export class PertarunganKucingApp {
         <div class="modal-backdrop">
           <div class="px-panel modal-box">
             <h2 class="modal-title">PERANG DIJEDA</h2>
-            <div style="font-size:11px;color:var(--text-muted);">
-              Tip: Geser layar kiri/kanan untuk memantau musuh. Shortcut PC: 1-5 / Q-Y (Spawn), W (Pekerja), Spasi (Meriam).
+            <div style="font-size:11px;color:var(--text-soft);">
+              Geser layar untuk pantau musuh. Shortcut PC: 1-5 / Q-Y (Spawn), W (Pekerja), Spasi (Meriam).
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
-              <button class="px-btn green" id="btn-resume">▶ LANJUTKAN</button>
-              <button class="px-btn orange" id="btn-restart">↻ ULANGI STAGE</button>
-              <button class="px-btn red" id="btn-retreat">🏳 MUNDUR KE PETA</button>
+              <button class="px-btn green" id="btn-resume">${pxIcon('play', 14)} <span>LANJUTKAN</span></button>
+              <button class="px-btn orange" id="btn-restart">${pxIcon('sword', 14)} <span>ULANGI STAGE</span></button>
+              <button class="px-btn red" id="btn-retreat">${pxIcon('map', 14)} <span>MUNDUR KE PETA</span></button>
             </div>
           </div>
         </div>

@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "@capacitor/android": "^7.2.0",
-    "@capacitor/core": "^7.2.0"
+    "@capacitor/core": "^7.2.0",
+    "@fontsource/press-start-2p": "^5.3.1",
+    "@fontsource/silkscreen": "^5.3.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.2.0",

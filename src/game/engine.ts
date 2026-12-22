@@ -1104,10 +1104,10 @@ export class BattleEngine {
       const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
       ctx.globalAlpha = alpha;
       if (p.text) {
-        ctx.font = 'bold 13px "Courier New", monospace';
+        ctx.font = 'bold 12px "Silkscreen", monospace';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#14101c';
-        ctx.fillText(p.text, Math.round(p.x) + 1, Math.round(p.y) + 1);
+        ctx.fillStyle = '#0d0917';
+        ctx.fillText(p.text, Math.round(p.x) + 2, Math.round(p.y) + 2);
         ctx.fillStyle = p.color;
         ctx.fillText(p.text, Math.round(p.x), Math.round(p.y));
       } else {
@@ -1143,8 +1143,10 @@ export class BattleEngine {
     ctx.fillStyle = color;
     ctx.fillRect(bx, y, Math.max(0, Math.round((hp / maxHp) * w)), h);
 
-    ctx.font = 'bold 10px "Courier New", monospace';
+    ctx.font = 'bold 10px "Silkscreen", monospace';
     ctx.textAlign = 'center';
+    ctx.fillStyle = '#0d0917';
+    ctx.fillText(`${Math.ceil(hp)}/${maxHp}`, x + 1, y - 4);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(`${Math.ceil(hp)}/${maxHp}`, x, y - 5);
   }
